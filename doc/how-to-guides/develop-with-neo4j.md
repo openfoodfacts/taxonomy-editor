@@ -48,6 +48,7 @@ To load it:
   cd backend/sample
   python3 load.py --reset test-neo4j.json
   ```
+  > **Warning:** The `--reset` option deletes all existing nodes and relationships in the database before loading the sample data. Use it carefully if your database contains data you want to keep.
 
   note that if you want to see more options, you can use `--help`
 
