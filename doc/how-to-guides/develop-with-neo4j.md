@@ -30,28 +30,26 @@ For the default project name, the volume is usually `taxonomy-editor_neo4j-data`
 
 ### Import sample data
 
-Start Neo4j and create a virtual environment at the repository root.
+Start Neo4j and use an empty local development database for the sample. Create a virtual environment and run the loader from the repository root.
 
 On macOS or Linux:
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
+python -m pip install neo4j
+python backend/sample/load.py --url bolt://localhost:7687 backend/sample/test-neo4j.json
 ```
 
 In Windows PowerShell:
 
 ```powershell
 py -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install neo4j
+.\.venv\Scripts\python.exe backend/sample/load.py --url bolt://localhost:7687 backend/sample/test-neo4j.json
 ```
 
-With the environment activated, run the Python loader from the repository root. Use an empty local development database for the sample.
-
-```bash
-python -m pip install neo4j
-python backend/sample/load.py --url bolt://localhost:7687 backend/sample/test-neo4j.json
-```
+Running the environment's interpreter directly works without changing your PowerShell execution policy. If your policy allows scripts, you can also activate the environment with `.\.venv\Scripts\Activate.ps1` and run the same `python` commands as on macOS or Linux.
 
 If you want to replace existing sample data, add `--reset` to the loader command. This deletes the existing graph before importing and prompts for confirmation when the database contains nodes. See `python backend/sample/load.py --help` for the available options.
 
