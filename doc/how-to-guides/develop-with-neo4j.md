@@ -1,77 +1,66 @@
 # Developing with Neo4j
 
-We provide a simple docker compose for neo4j to have it available on your localhost.
-
-> **Note**: this may be a temporary setting, as later on we may have all running in docker.
+Run the commands in this guide from the repository root, where `docker-compose.yml` is located.
 
 ## Launching the database
 
-To start the database, simply type `docker compose up neo4j` at root of project.
+Start Neo4j Community Edition 5.14.0 with Docker Compose.
 
-The neo4j database will be available at `localhost:7687` using bolt protocol.
+```bash
+docker compose up -d neo4j
+```
 
-Moreover you can access an admin tool at http://localhost:7474/.
+The development service enables APOC and binds the browser to <http://localhost:7474/> and Bolt to `bolt://localhost:7687` by default. Authentication is disabled for local development. Keep both ports bound to localhost.
 
-To stop the database, simply use _Ctrl+C_ in the console where neo4j is running, or type `docker compose stop` in another terminal.
+Stop Neo4j with `docker compose stop neo4j`. The `neo4j-data` volume keeps your database between runs.
 
-If you want to **destroy** neo4j data, simply use `docker compose rm -sf neo4j` and then `docker volume rm taxonomy-editor_neo4j-data`[^vol_name]
+### Resetting the development database
 
-[^vol_name]: (it may have another name, look at what `docker volume list|grep neo4j-data`) gives you.
+Removing the volume permanently deletes the database. Only do this for a disposable local instance. Remove the stopped container first, then identify the volume for this Compose project.
 
-## Importing data into Neo4J database
+```bash
+docker compose stop neo4j
+docker compose rm neo4j
+docker volume ls --filter label=com.docker.compose.volume=neo4j-data
+```
+
+For the default project name, the volume is usually `taxonomy-editor_neo4j-data`. Pass the exact volume name for your project to `docker volume rm`. Docker Compose recreates the volume the next time you start Neo4j.
+
+## Importing data into Neo4j
 
 ### Import sample data
 
-We have a `backend/sample/test-neo4j.json` file to load sample data in the database for developers.
+Start Neo4j and create a virtual environment at the repository root.
 
-To load it:
+On macOS or Linux:
 
-- ensure your neo4j database is launched:
-  ```bash
-  docker compose up -d neo4j
-  ```
-- create you local env if you do not have one yet:
-  ```bash
-  python3 -m venv .venv
-  ```
-- activate your local env, if needed:
-  ```bash
-  . .venv/bin/activate
-  ```
-- if needed, install neo4j driver:
-  ```bash
-  pip install neo4j
-  ```
-- finally load the data:
-
-  ```bash
-  cd backend/sample
-  python3 load.py --reset test-neo4j.json
-  ```
-
-  note that if you want to see more options, you can use `--help`
-
-- enjoy it in the neo4j browser at http://localhost:7474
-  (Hint: After connecting the database, on the left click on the "\*" node types to visualize a beautiful graph of the loaded taxonomy)
-
-### From a generic file
-
-Note that if you want to import some other data, (eg for a specific test of Neo4J capabilities),
-the file needs to be placed inside the `neo4j/import` folder.
-
-Then see [neo4j documentation on importing data](https://neo4j.com/docs/operations-manual/current/docker/operations/#docker-neo4jlabs-pluginsneo4j.com) but you can run the simpler command:
-
-```
-docker compose exec neo4j neo4j-admin import ...
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
 ```
 
-> **Note**: it haven't been tested so far, and some tweaks might be necessary.
+In Windows PowerShell:
 
-## Use it locally
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
 
-If you are using a local python environment, the database will be accessible at `localhost:7687`
+With the environment activated, run the Python loader from the repository root. Use an empty local development database for the sample.
 
-## Use it in another docker service
+```bash
+python -m pip install neo4j
+python backend/sample/load.py --url bolt://localhost:7687 backend/sample/test-neo4j.json
+```
 
-If you run another docker service and want to access neo4j, it will be accessible at `neo4j:7687`
-provided your container runs in the same network (should default to `taxonomy-editor_default`)
+If you want to replace existing sample data, add `--reset` to the loader command. This deletes the existing graph before importing and prompts for confirmation when the database contains nodes. See `python backend/sample/load.py --help` for the available options.
+
+Open the Neo4j Browser at <http://localhost:7474/> to inspect the imported taxonomy.
+
+### Import other data
+
+Docker Compose mounts the host's `neo4j/import/` directory at `/var/lib/neo4j/import` in the container. Use this location for files you want to access from a Neo4j import command running inside the container. For the supported formats and commands, see [Neo4j's Docker import documentation](https://neo4j.com/docs/operations-manual/5/docker/operations/#docker-neo4j-import).
+
+## Connecting from your application
+
+From a Python environment on the host, use `bolt://localhost:7687`. From another service on the same Compose network, use `bolt://neo4j:7687`.
