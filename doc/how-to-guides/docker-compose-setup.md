@@ -1,4 +1,3 @@
-
 # Docker Compose setup
 
 The Docker Compose setup provides the services required to run the Taxonomy Editor locally. The main services are:
