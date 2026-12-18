@@ -26,6 +26,7 @@ export const greyHexCode = "#808080";
 // https://wiki.openfoodfacts.org/Global_taxonomies#Overview
 export const TAXONOMY_NAMES = [
   "Additives",
+  "Additives Classes",
   "Allergens",
   "Amino Acids",
   "Brands",
