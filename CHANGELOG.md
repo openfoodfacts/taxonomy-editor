@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/openfoodfacts/taxonomy-editor/compare/v1.5.0...v1.6.0) (2026-12-18)
+
+
+### Features
+
+* **frontend:** add Additives Classes to taxonomy list ([#807](https://github.com/openfoodfacts/taxonomy-editor/issues/807)) ([f3ee796](https://github.com/openfoodfacts/taxonomy-editor/commit/f3ee796afab88103ab4521ed22d18983b9fb02ae))
+
 ## [1.5.0](https://github.com/openfoodfacts/taxonomy-editor/compare/v1.4.0...v1.5.0) (2026-11-20)
 
 
