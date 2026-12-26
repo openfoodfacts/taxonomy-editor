@@ -23,3 +23,7 @@ the translation you want to use. If the language has no translation yet, use
 Choose **Save Changes** to update the entry ID. It uses the new language code
 and its first normalized translation. For example, switching from English
 to French can change `en:yogurts` to `fr:yaourts`.
+
+The editor saves changes to the entry and its children together. If another
+editor has changed the entry or the child list, copy your pending edits before
+reloading the page and applying them to the latest version.

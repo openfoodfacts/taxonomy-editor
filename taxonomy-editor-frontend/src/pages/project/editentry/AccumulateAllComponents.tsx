@@ -143,14 +143,19 @@ const AccumulateAllComponents = ({
     if (!nodeObject) return;
     const { id: _, ...data } = { ...nodeObject }; // ID not allowed in POST
 
-    const dataToBeSent = {};
+    const dataToBeSent: Record<string, unknown> = {};
     // Remove UUIDs from data
     Object.keys(data).forEach((key) => {
       if (!key.endsWith("uuid")) {
         dataToBeSent[key] = data[key];
       }
     });
-    let newId = id;
+    if (isEntry && !equal(updateChildren, previousUpdateChildren)) {
+      dataToBeSent.childChanges = {
+        original: previousUpdateChildren,
+        updated: updateChildren,
+      };
+    }
     fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -161,18 +166,7 @@ const AccumulateAllComponents = ({
           const errorMessage = await res.text();
           throw Error(JSON.parse(errorMessage).detail);
         }
-        if (isEntry) {
-          newId = (await res.json()).id;
-          const newUrl = createURL(taxonomyName, branchName, newId);
-          return fetch(newUrl + "/children", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(updateChildren),
-          });
-        }
-        return res;
-      })
-      .then(() => {
+        const newId = isEntry ? (await res.json()).id : id;
         setOpen(true);
         setPreviousUpdateChildren(updateChildren);
         if (newId !== id) {

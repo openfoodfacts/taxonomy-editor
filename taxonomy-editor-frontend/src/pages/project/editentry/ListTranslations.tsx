@@ -168,6 +168,9 @@ export const ListTranslations = ({
     languagesToShow.unshift("xx");
   }
   languagesToShow.unshift(nodeObject.mainLanguage);
+  if (!languagesToShow.includes(originalNodeObject.mainLanguage)) {
+    languagesToShow.push(originalNodeObject.mainLanguage);
+  }
 
   if (showExistingTranslations) {
     languagesToShow.push(

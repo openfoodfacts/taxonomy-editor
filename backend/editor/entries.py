@@ -39,7 +39,7 @@ from .graph_db import (  # Neo4J transactions context managers
     TransactionCtx,
     get_current_transaction,
 )
-from .models.node_models import EntryNode, EntryNodeCreate, NodeType
+from .models.node_models import ChildChanges, EntryNode, EntryNodeCreate, NodeType
 from .models.project_models import ProjectCreate, ProjectEdit, ProjectStatus
 from .settings import EXTERNAL_TAXONOMIES
 
@@ -74,10 +74,21 @@ class TaxonomyGraph:
         else:
             return NodeType.ENTRY
 
+    async def _lock_project(self):
+        """Serialize ID checks and writes until the current transaction ends."""
+        await get_current_transaction().run(
+            "MATCH (p:PROJECT {id: $id}) CALL apoc.lock.nodes([p]) RETURN p.id",
+            id=self.project_name,
+        )
+
     async def create_entry_node(self, name, main_language_code) -> str:
         """
         Helper function used to create an entry node with given name and main language
         """
+        await self._lock_project()
+        entry_id = f"{main_language_code}:{parser_utils.normalize_text(name, main_language_code)}"
+        if await self.get_nodes(NodeType.ENTRY, entry_id):
+            raise HTTPException(status_code=400, detail=f"Entry {entry_id} already exists")
         return await create_entry_node(
             self.project_name,
             EntryNodeCreate(name=name, main_language_code=main_language_code),
@@ -563,13 +574,26 @@ class TaxonomyGraph:
         }
         return stopwords_dict
 
-    async def update_node(self, label: NodeType, new_node: EntryNode):
+    async def update_node(
+        self, label: NodeType, new_node: EntryNode, child_changes: ChildChanges | None = None
+    ):
         """
-        Helper function used for updation of node with given id and label
+        Save an entry and its pending child edits under the same project lock.
         """
         # Get current node information and deleted keys
+        await self._lock_project()
         result = await self.get_nodes(label, new_node.id)
+        if len(result) != 1:
+            raise HTTPException(status_code=409, detail="Entry changed. Reload before saving.")
         curr_node = EntryNode(**result[0]["n"])
+        if "modified" in new_node.model_fields_set and new_node.modified != curr_node.modified:
+            raise HTTPException(status_code=409, detail="Entry changed. Reload before saving.")
+        if child_changes is not None:
+            children = await self.get_children(curr_node.id)
+            if {row["child.id"] for row in children} != set(child_changes.original):
+                raise HTTPException(
+                    status_code=409, detail="Children changed. Reload before saving."
+                )
 
         # Recompute normalized tags ids corresponding to entry tags
         new_node.recompute_tags_ids()
@@ -582,7 +606,7 @@ class TaxonomyGraph:
         query = [f"""MATCH (n:{self.project_name}:{label.value}) WHERE n.id = $old_id """]
 
         modified = datetime.datetime.now().timestamp()
-        query.append(f"""\nSET n.modified = {modified}""")
+        new_node.modified = modified
 
         # Delete keys removed by user
         deleted_keys = (
@@ -626,6 +650,8 @@ class TaxonomyGraph:
             await get_current_transaction().run(
                 query, {"id": updated_node["id"], "modified": modified}
             )
+        if child_changes is not None:
+            await self.update_node_children(updated_node["id"], child_changes.updated)
         return updated_node
 
     async def update_node_children(self, entry, new_children_ids):
@@ -633,6 +659,7 @@ class TaxonomyGraph:
         Helper function used for updation of node children with given id
         """
         modified = datetime.datetime.now().timestamp()
+        await self._lock_project()
         # Parse node ids from Neo4j Record object
         current_children = [record["child.id"] for record in list(await self.get_children(entry))]
         deleted_children = list(set(current_children) - set(new_children_ids))

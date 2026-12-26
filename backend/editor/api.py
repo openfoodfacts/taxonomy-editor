@@ -28,6 +28,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from openfoodfacts_taxonomy_parser import utils as parser_utils
+from pydantic import ValidationError
 
 # DB helper imports
 from . import graph_db
@@ -40,7 +41,7 @@ from .entries import TaxonomyGraph
 from .exceptions import GithubBranchExistsError, GithubUploadError
 
 # Data model imports
-from .models.node_models import EntryNode, EntryNodeCreate, ErrorNode, NodeType
+from .models.node_models import ChildChanges, EntryNode, EntryNodeCreate, ErrorNode, NodeType
 from .models.project_models import Project, ProjectEdit, ProjectStatus
 from .models.search_models import EntryNodeSearchResult
 from .scheduler import scheduler_lifespan
@@ -424,16 +425,24 @@ async def create_entry_node(
 @app.post("/{taxonomy_name}/{branch}/entry/{entry}")
 async def edit_entry(request: Request, branch: str, taxonomy_name: str, entry: str):
     """
-    Editing an entry in a taxonomy.
-    New key-value pairs can be added, old key-value pairs can be updated.
-    URL will be of format '/entry/<id>'
+    Save an entry and optional childChanges (original and updated child ID lists)
+    in one transaction. Send the modified value from GET to detect stale edits.
     """
     taxonomy = TaxonomyGraph(branch, taxonomy_name)
     incoming_data = await request.json()
     incoming_data["id"] = parser_utils.normalize_entry_id(entry)
-    new_entry = EntryNode(**incoming_data)
-    updated_entry = await taxonomy.update_node(NodeType.ENTRY, new_entry)
-    return updated_entry
+    changes = incoming_data.get("childChanges")
+    try:
+        new_entry = EntryNode(**incoming_data)
+        child_changes = ChildChanges.model_validate(changes) if changes is not None else None
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        return await taxonomy.update_node(NodeType.ENTRY, new_entry, child_changes)
+    except HTTPException:
+        # FastAPI handles HTTP errors inside the transaction middleware.
+        await graph_db.get_current_transaction().rollback()
+        raise
 
 
 @app.post("/{taxonomy_name}/{branch}/entry/{entry}/children")

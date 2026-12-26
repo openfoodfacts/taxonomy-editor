@@ -178,9 +178,8 @@ export class DefaultService {
   }
   /**
    * Edit Entry
-   * Editing an entry in a taxonomy.
-   * New key-value pairs can be added, old key-value pairs can be updated.
-   * URL will be of format '/entry/<id>'
+   * Save an entry and optional childChanges (original and updated child ID lists)
+   * in one transaction. Send the modified value from GET to detect stale edits.
    * @param branch
    * @param taxonomyName
    * @param entry

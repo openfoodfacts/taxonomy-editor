@@ -5,8 +5,10 @@ are then correctly reflected in the exported file.
 We use plain text export to avoid dealing with github
 """
 
+import asyncio
+
 import pytest
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 
 from editor import graph_db
 from editor.controllers import project_controller
@@ -385,3 +387,23 @@ async def test_remove_entry(taxonomy_test):
     assert result == expected
     # clean files
     await background_tasks.run()
+
+
+@pytest.mark.anyio
+async def test_concurrent_renames(taxonomy_test):
+    async def rename(entry_id):
+        try:
+            async with graph_db.TransactionCtx():
+                (record,) = await taxonomy_test.get_nodes(NodeType.ENTRY, entry_id)
+                node = EntryNode(**record["n"])
+                node.main_language = "fr"
+                node.tags["tags_fr"] = ["Commun"]
+                await taxonomy_test.update_node(NodeType.ENTRY, node)
+            return 200
+        except HTTPException as error:
+            return error.status_code
+
+    results = await asyncio.gather(rename("en:yogurts"), rename("en:meat"))
+    assert sorted(results) == [200, 400]
+    async with graph_db.TransactionCtx():
+        assert len(await taxonomy_test.get_nodes(NodeType.ENTRY, "fr:commun")) == 1

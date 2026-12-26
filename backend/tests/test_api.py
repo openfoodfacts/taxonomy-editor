@@ -168,3 +168,50 @@ def test_edit_entry_requires_main_language_translation(client, translations):
     assert response.status_code == 400
     assert response.json()["detail"] == "Missing translation for main language 'de'."
     assert client.get(url).json()["mainLanguage"] == "en"
+
+
+def test_edit_entry_reserved_fields(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry/en:yogurts"
+    entry = client.get(url).json()
+    entry["mainLanguage"] = "fr"
+    entry["properties"].update(id="en:meat", main_language="nl")
+    response = client.post(url, json=entry)
+    assert response.status_code == 200
+    assert response.json()["id"] == "fr:yaourts"
+    assert response.json()["main_language"] == "fr"
+
+
+def test_edit_entry_with_children(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry/en:yogurts"
+    entry = client.get(url).json()
+    entry["mainLanguage"] = "fr"
+    children = [row[0] for row in client.get(f"{url}/children").json()]
+    entry["childChanges"] = {"original": [], "updated": ["en:meat"]}
+    assert client.post(url, json=entry).status_code == 409
+    assert client.get(url).json()["mainLanguage"] == "en"
+
+    entry["childChanges"]["original"] = children
+    # Creating a child whose normalized ID already exists must roll back the rename.
+    entry["childChanges"]["updated"] = ["en:Meat"]
+    assert client.post(url, json=entry).status_code == 400
+    assert client.get(url).json()["mainLanguage"] == "en"
+    assert sorted(client.get(f"{url}/children").json()) == sorted([[c] for c in children])
+
+    entry["childChanges"]["updated"] = ["en:meat"]
+    assert client.post(url, json=entry).status_code == 200
+    assert client.get("/test_taxonomy/test_branch/entry/fr:yaourts/children").json() == [
+        ["en:meat"]
+    ]
+
+
+def test_edit_entry_rejects_reused_id(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry"
+    original = client.get(f"{url}/en:yogurts").json()
+    renamed = dict(original, mainLanguage="fr")
+    assert client.post(f"{url}/en:yogurts", json=renamed).status_code == 200
+    replacement = {"name": "Yogurts", "main_language_code": "en"}
+    assert client.post(url, json=replacement).status_code == 201
+    assert client.post(f"{url}/en:yogurts", json=original).status_code == 409

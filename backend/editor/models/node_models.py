@@ -29,8 +29,14 @@ class EntryNodeCreate(BaseModel):
     main_language_code: str
 
 
+class ChildChanges(BaseModel):
+    original: list[str]
+    updated: list[str]
+
+
 class EntryNode(BaseModel):
     id: str
+    modified: float | None = None
     preceding_lines: list[str] = []
     main_language: str
     tags: dict[str, list[str]]
@@ -44,16 +50,9 @@ class EntryNode(BaseModel):
         """
         Flatten the EntryNode model into a single dictionary.
         """
-        flat_data = dict(self)
-        flat_data.update(self.tags)
-        del flat_data["tags"]
-        flat_data.update(self.tags_ids)
-        del flat_data["tags_ids"]
-        flat_data.update(self.properties)
-        del flat_data["properties"]
-        flat_data.update(self.comments)
-        del flat_data["comments"]
-        return flat_data
+        # Nested fields must not override the entry ID or other model fields.
+        fields = self.model_dump(exclude={"tags", "tags_ids", "properties", "comments"})
+        return {**self.tags, **self.tags_ids, **self.properties, **self.comments, **fields}
 
     def recompute_tags_ids(self):
         """Recompute the tags_ids dictionary based on the tags dictionary
