@@ -586,6 +586,8 @@ class TaxonomyGraph:
         if len(result) != 1:
             raise HTTPException(status_code=409, detail="Entry changed. Reload before saving.")
         curr_node = EntryNode(**result[0]["n"])
+        new_node.is_external = curr_node.is_external
+        new_node.original_taxonomy = curr_node.original_taxonomy
         if "modified" in new_node.model_fields_set and new_node.modified != curr_node.modified:
             raise HTTPException(status_code=409, detail="Entry changed. Reload before saving.")
         if child_changes is not None:
@@ -625,6 +627,8 @@ class TaxonomyGraph:
 
         id_changed = new_node.id != curr_node.id
         if id_changed:
+            if curr_node.is_external:
+                raise HTTPException(status_code=400, detail="Cannot rename an imported entry.")
             # check it does not already exists
             if len(await self.get_nodes(label, new_node.id)) != 0:
                 raise HTTPException(
@@ -652,6 +656,8 @@ class TaxonomyGraph:
             )
         if child_changes is not None:
             await self.update_node_children(updated_node["id"], child_changes.updated)
+            children = await self.get_children(updated_node["id"])
+            return {**updated_node, "childIds": [row["child.id"] for row in children]}
         return updated_node
 
     async def update_node_children(self, entry, new_children_ids):
@@ -660,6 +666,8 @@ class TaxonomyGraph:
         """
         modified = datetime.datetime.now().timestamp()
         await self._lock_project()
+        if len(await self.get_nodes(NodeType.ENTRY, entry)) != 1:
+            raise HTTPException(status_code=409, detail="Parent changed. Reload before saving.")
         # Parse node ids from Neo4j Record object
         current_children = [record["child.id"] for record in list(await self.get_children(entry))]
         deleted_children = list(set(current_children) - set(new_children_ids))

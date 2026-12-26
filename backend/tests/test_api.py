@@ -1,5 +1,7 @@
 import pytest
 
+from editor import graph_db
+
 from .test_utils import compare_db_with_dump, compare_taxonomy, match_taxonomy
 
 
@@ -215,3 +217,46 @@ def test_edit_entry_rejects_reused_id(client):
     replacement = {"name": "Yogurts", "main_language_code": "en"}
     assert client.post(url, json=replacement).status_code == 201
     assert client.post(f"{url}/en:yogurts", json=original).status_code == 409
+
+
+def test_standalone_children_rollback(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry/en:yogurts/children"
+    children = sorted(client.get(url).json())
+    assert children
+    assert client.post(url, json=["en:Meat"]).status_code == 400
+    assert sorted(client.get(url).json()) == children
+
+
+def test_standalone_children_missing_parent(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry"
+    response = client.post(f"{url}/en:missing/children", json=["en:orphan"])
+    assert response.status_code == 409
+    assert client.post(url, json={"name": "Orphan", "main_language_code": "en"}).status_code == 201
+
+
+def test_save_normalized_children_twice(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry/en:yogurts"
+    original = [row[0] for row in client.get(f"{url}/children").json()]
+    for name in ["Fresh Yogurt", "Frozen Yogurt"]:
+        entry = client.get(url).json()
+        entry["childChanges"] = {"original": original, "updated": original + [f"en:{name}"]}
+        response = client.post(url, json=entry)
+        assert response.status_code == 200
+        original = response.json()["childIds"]
+        assert sorted(original) == sorted(row[0] for row in client.get(f"{url}/children").json())
+    assert {"en:fresh-yogurt", "en:frozen-yogurt"} <= set(original)
+
+
+def test_imported_entry_cannot_be_renamed(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry/en:yogurts"
+    with graph_db.SyncTransactionCtx() as session:
+        session.run("MATCH (n:ENTRY {id: 'en:yogurts'}) SET n.is_external = true").consume()
+    entry = client.get(url).json()
+    assert entry["isExternal"]
+    entry.update(mainLanguage="fr", isExternal=False)
+    assert client.post(url, json=entry).status_code == 400
+    assert client.get(url).json()["isExternal"]

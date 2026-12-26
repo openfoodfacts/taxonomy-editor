@@ -166,9 +166,18 @@ const AccumulateAllComponents = ({
           const errorMessage = await res.text();
           throw Error(JSON.parse(errorMessage).detail);
         }
-        const newId = isEntry ? (await res.json()).id : id;
+        const saved = isEntry ? await res.json() : null;
+        const newId = isEntry ? saved.id : id;
+        if (dataToBeSent.childChanges) {
+          if (!Array.isArray(saved.childIds)) {
+            throw Error(
+              "Child edits could not be confirmed. Check the entry before retrying.",
+            );
+          }
+          setUpdateChildren(saved.childIds);
+          setPreviousUpdateChildren(saved.childIds);
+        }
         setOpen(true);
-        setPreviousUpdateChildren(updateChildren);
         if (newId !== id) {
           navigate(
             `/${toSnakeCase(taxonomyName)}/${branchName}/entry/${newId}`,

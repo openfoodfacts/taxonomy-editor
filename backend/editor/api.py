@@ -454,10 +454,13 @@ async def edit_entry_children(request: Request, branch: str, taxonomy_name: str,
     """
     taxonomy = TaxonomyGraph(branch, taxonomy_name)
     incoming_data = await request.json()
-    updated_children = await taxonomy.update_node_children(
-        parser_utils.normalize_entry_id(entry), incoming_data
-    )
-    return updated_children
+    try:
+        return await taxonomy.update_node_children(
+            parser_utils.normalize_entry_id(entry), incoming_data
+        )
+    except HTTPException:
+        await graph_db.get_current_transaction().rollback()
+        raise
 
 
 # Delete methods

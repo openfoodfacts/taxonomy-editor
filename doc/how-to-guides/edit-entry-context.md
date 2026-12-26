@@ -27,3 +27,7 @@ to French can change `en:yogurts` to `fr:yaourts`.
 The editor saves changes to the entry and its children together. If another
 editor has changed the entry or the child list, copy your pending edits before
 reloading the page and applying them to the latest version.
+
+If the connection drops during a save, search for the entry in a new tab
+using the new translation. Check its main language and children before
+retrying. The previous URL may now belong to a different entry.
