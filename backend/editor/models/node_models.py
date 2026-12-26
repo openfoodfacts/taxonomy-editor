@@ -29,8 +29,14 @@ class EntryNodeCreate(BaseModel):
     main_language_code: str
 
 
+class ChildChanges(BaseModel):
+    original: list[str]
+    updated: list[str]
+
+
 class EntryNode(BaseModel):
     id: str
+    modified: float | None = None
     preceding_lines: list[str] = []
     main_language: str
     tags: dict[str, list[str]]
@@ -40,20 +46,19 @@ class EntryNode(BaseModel):
     is_external: bool = False
     original_taxonomy: str | None = None
 
+    @property
+    def etag(self) -> str:
+        """Match the editor's string representation of whole-second timestamps."""
+        version = str(self.modified).removesuffix(".0") if self.modified is not None else "null"
+        return f'"{version}"'
+
     def flat_dict(self) -> dict[str, Any]:
         """
         Flatten the EntryNode model into a single dictionary.
         """
-        flat_data = dict(self)
-        flat_data.update(self.tags)
-        del flat_data["tags"]
-        flat_data.update(self.tags_ids)
-        del flat_data["tags_ids"]
-        flat_data.update(self.properties)
-        del flat_data["properties"]
-        flat_data.update(self.comments)
-        del flat_data["comments"]
-        return flat_data
+        # Nested fields must not override the entry ID or other model fields.
+        fields = self.model_dump(exclude={"tags", "tags_ids", "properties", "comments"})
+        return {**self.tags, **self.tags_ids, **self.properties, **self.comments, **fields}
 
     def recompute_tags_ids(self):
         """Recompute the tags_ids dictionary based on the tags dictionary
@@ -72,8 +77,10 @@ class EntryNode(BaseModel):
 
         You must ensure you called recompute_tags_ids() before calling this method if needed
         """
-        main_tag_id = self.tags_ids[f"tags_ids_{self.main_language}"][0]
-        self.id = f"{self.main_language}:{main_tag_id}"
+        main_tag_ids = self.tags_ids.get(f"tags_ids_{self.main_language}")
+        if not main_tag_ids or not main_tag_ids[0]:
+            raise ValueError(f"Missing translation for main language '{self.main_language}'.")
+        self.id = f"{self.main_language}:{main_tag_ids[0]}"
 
     @model_validator(mode="before")
     @classmethod
@@ -100,6 +107,12 @@ class EntryNode(BaseModel):
             key: value for key, value in data.items() if not is_tag_property_or_comment(key)
         }
 
+        child_time = parsed_data.get("children_modified")
+        entry_time = parsed_data.get("modified")
+        if isinstance(child_time, (int, float)) and (
+            entry_time is None or isinstance(entry_time, (int, float)) and child_time > entry_time
+        ):
+            parsed_data["modified"] = child_time
         parsed_data["tags"] = parsed_data.get("tags", {})
         parsed_data["tags_ids"] = parsed_data.get("tags_ids", {})
         parsed_data["properties"] = parsed_data.get("properties", {})

@@ -15,6 +15,7 @@ import LanguageSelectionDialog from "./LanguageSelectionDialog";
 import { useMemo, useEffect, useState } from "react";
 import ISO6391 from "iso-639-1";
 import { TranslationTags } from "./TranslationTags";
+import { ChangeMainLanguage } from "./ChangeMainLanguage";
 
 export const SHOWN_LANGUAGES_KEY = "shownLanguages";
 
@@ -160,13 +161,16 @@ export const ListTranslations = ({
   languagesToShow = shownLanguageCodes.filter(
     (languageCode) => languageCode !== nodeObject.mainLanguage,
   );
-  if (shownLanguageCodes.includes("xx")) {
+  if (languagesToShow.includes("xx")) {
     languagesToShow = languagesToShow.filter(
       (languageCode) => languageCode !== "xx",
     );
     languagesToShow.unshift("xx");
   }
   languagesToShow.unshift(nodeObject.mainLanguage);
+  if (!languagesToShow.includes(originalNodeObject.mainLanguage)) {
+    languagesToShow.push(originalNodeObject.mainLanguage);
+  }
 
   if (showExistingTranslations) {
     languagesToShow.push(
@@ -281,6 +285,20 @@ export const ListTranslations = ({
                     </IconButton>
                   </Tooltip>
                 )}
+                {!isReadOnly &&
+                  languageCode !== nodeObject.mainLanguage &&
+                  nodeObject[`tags_${languageCode}`]?.[0]?.trim() && (
+                    <ChangeMainLanguage
+                      mainLanguage={nodeObject.mainLanguage}
+                      languageName={languageName}
+                      onChange={() =>
+                        setNodeObject({
+                          ...nodeObject,
+                          mainLanguage: languageCode,
+                        })
+                      }
+                    />
+                  )}
               </Stack>
               {hasFirstTranslationChanged[
                 languagesToShow.indexOf(languageCode)

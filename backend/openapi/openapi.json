@@ -253,7 +253,7 @@
       },
       "post": {
         "summary": "Edit Entry",
-        "description": "Editing an entry in a taxonomy.\nNew key-value pairs can be added, old key-value pairs can be updated.\nURL will be of format '/entry/<id>'",
+        "description": "Save an entry and optional childChanges (original and updated child ID lists)\nin one transaction. Send the modified value from GET to detect stale edits.",
         "operationId": "edit_entry__taxonomy_name___branch__entry__entry__post",
         "parameters": [
           {
@@ -1053,6 +1053,10 @@
       "EntryNode": {
         "properties": {
           "id": { "type": "string", "title": "Id" },
+          "modified": {
+            "anyOf": [{ "type": "number" }, { "type": "null" }],
+            "title": "Modified"
+          },
           "precedingLines": {
             "items": { "type": "string" },
             "type": "array",

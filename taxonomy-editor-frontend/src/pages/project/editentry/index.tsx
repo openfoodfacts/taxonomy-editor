@@ -29,7 +29,11 @@ type EditEntryProps = {
 };
 
 const EditEntry = ({ taxonomyName, branchName, id }: EditEntryProps) => {
-  const [openDeleteDialog, setOpenDeleteDialog] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    url: string;
+    version: string;
+  } | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [openSuccessDialog, setOpenSuccessDialog] = useState(false);
 
   const { data: node } = useQuery({
@@ -52,14 +56,24 @@ const EditEntry = ({ taxonomyName, branchName, id }: EditEntryProps) => {
 
   const baseUrl: string = createBaseURL(taxonomyName, branchName);
 
-  const handleDeleteNode = (baseUrl: string) => {
-    fetch(baseUrl + "nodes/" + id, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-    }).then(() => {
-      setOpenDeleteDialog(false);
+  const handleDeleteNode = async () => {
+    if (!deleteTarget) return;
+    try {
+      const response = await fetch(deleteTarget.url, {
+        method: "DELETE",
+        headers: { "If-Match": deleteTarget.version },
+      });
+      if (!response.ok) {
+        setDeleteError((await response.json()).detail);
+        return;
+      }
+      setDeleteTarget(null);
       setOpenSuccessDialog(true);
-    });
+    } catch {
+      setDeleteError(
+        "Could not confirm deletion. Check the entry before retrying.",
+      );
+    }
   };
 
   return (
@@ -73,7 +87,13 @@ const EditEntry = ({ taxonomyName, branchName, id }: EditEntryProps) => {
           {node && !isExternalNode && (
             <IconButton
               sx={{ ml: 1, color: greyHexCode }}
-              onClick={() => setOpenDeleteDialog(true)}
+              onClick={() => {
+                setDeleteError("");
+                setDeleteTarget({
+                  url: baseUrl + "nodes/" + id,
+                  version: `"${node.modified ?? null}"`,
+                });
+              }}
             >
               <DeleteOutlineIcon />
             </IconButton>
@@ -97,20 +117,17 @@ const EditEntry = ({ taxonomyName, branchName, id }: EditEntryProps) => {
       />
 
       {/* Dialog box for confirmation of deletion of node */}
-      <Dialog open={openDeleteDialog}>
+      <Dialog open={!!deleteTarget}>
         <DialogTitle>Delete a node</DialogTitle>
         <DialogContent>
           <DialogContentText>
             Are you sure you want to delete this node?
           </DialogContentText>
+          {deleteError && <Alert severity="error">{deleteError}</Alert>}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpenDeleteDialog(false)}>Cancel</Button>
-          <Button
-            color="warning"
-            onClick={() => handleDeleteNode(baseUrl)}
-            autoFocus
-          >
+          <Button onClick={() => setDeleteTarget(null)}>Cancel</Button>
+          <Button color="warning" onClick={handleDeleteNode} autoFocus>
             Delete
           </Button>
         </DialogActions>

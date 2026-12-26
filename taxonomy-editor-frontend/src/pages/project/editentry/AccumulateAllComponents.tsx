@@ -86,6 +86,7 @@ const AccumulateAllComponents = ({
   const [updateChildren, setUpdateChildren] = useState(null); // Storing updates of children in node
   const [previousUpdateChildren, setPreviousUpdateChildren] = useState(null); // Tracking changes of children
   const [open, setOpen] = useState(false); // Used for Dialog component
+  const [isSaving, setIsSaving] = useState(false);
   const [isSaveError, setIsSaveError] = useState(false); // Used for displaying error message if save failed
   const [saveErrorMessage, setSaveErrorMessage] = useState(""); // Error message if save failed
   const navigate = useNavigate();
@@ -140,17 +141,23 @@ const AccumulateAllComponents = ({
 
   // Function handling updation of node
   const handleSubmit = () => {
-    if (!nodeObject) return;
+    if (!nodeObject || isSaving) return;
     const { id: _, ...data } = { ...nodeObject }; // ID not allowed in POST
 
-    const dataToBeSent = {};
+    const dataToBeSent: Record<string, unknown> = {};
     // Remove UUIDs from data
     Object.keys(data).forEach((key) => {
       if (!key.endsWith("uuid")) {
         dataToBeSent[key] = data[key];
       }
     });
-    let newId = id;
+    if (isEntry && !equal(updateChildren, previousUpdateChildren)) {
+      dataToBeSent.childChanges = {
+        original: previousUpdateChildren,
+        updated: updateChildren,
+      };
+    }
+    setIsSaving(true);
     fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -161,32 +168,31 @@ const AccumulateAllComponents = ({
           const errorMessage = await res.text();
           throw Error(JSON.parse(errorMessage).detail);
         }
-        if (isEntry) {
-          newId = (await res.json()).id;
-          const newUrl = createURL(taxonomyName, branchName, newId);
-          return fetch(newUrl + "/children", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(updateChildren),
-          });
+        const saved = isEntry ? await res.json() : null;
+        const newId = isEntry ? saved.id : id;
+        if (dataToBeSent.childChanges) {
+          if (!Array.isArray(saved.childIds)) {
+            throw Error(
+              "Child edits could not be confirmed. Check the entry before retrying.",
+            );
+          }
+          setUpdateChildren(saved.childIds);
+          setPreviousUpdateChildren(saved.childIds);
         }
-        return res;
-      })
-      .then(() => {
         setOpen(true);
-        setPreviousUpdateChildren(updateChildren);
         if (newId !== id) {
           navigate(
             `/${toSnakeCase(taxonomyName)}/${branchName}/entry/${newId}`,
           );
         } else {
-          refetch();
+          await refetch();
         }
       })
       .catch((error) => {
         setIsSaveError(true);
         setSaveErrorMessage(error.message);
-      });
+      })
+      .finally(() => setIsSaving(false));
   };
   return (
     <Box>
@@ -207,6 +213,7 @@ const AccumulateAllComponents = ({
                 previousUpdateChildren={previousUpdateChildren}
                 setPreviousUpdateChildren={setPreviousUpdateChildren}
                 hasChanges={hasChanges}
+                isSaving={isSaving}
               />
               <EntryContext node={nodeObject} isReadOnly={isReadOnly} />
               <ListTranslations
@@ -232,6 +239,7 @@ const AccumulateAllComponents = ({
                 >
                   <Button
                     onClick={handleSubmit}
+                    disabled={isSaving}
                     variant="contained"
                     sx={{
                       minHeight: "3rem",

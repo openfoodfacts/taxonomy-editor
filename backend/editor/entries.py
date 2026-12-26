@@ -39,7 +39,7 @@ from .graph_db import (  # Neo4J transactions context managers
     TransactionCtx,
     get_current_transaction,
 )
-from .models.node_models import EntryNode, EntryNodeCreate, NodeType
+from .models.node_models import ChildChanges, EntryNode, EntryNodeCreate, NodeType
 from .models.project_models import ProjectCreate, ProjectEdit, ProjectStatus
 from .settings import EXTERNAL_TAXONOMIES
 
@@ -74,10 +74,21 @@ class TaxonomyGraph:
         else:
             return NodeType.ENTRY
 
+    async def _lock_project(self):
+        """Serialize ID checks and writes until the current transaction ends."""
+        await get_current_transaction().run(
+            "MATCH (p:PROJECT {id: $id}) CALL apoc.lock.nodes([p]) RETURN p.id",
+            id=self.project_name,
+        )
+
     async def create_entry_node(self, name, main_language_code) -> str:
         """
         Helper function used to create an entry node with given name and main language
         """
+        await self._lock_project()
+        entry_id = f"{main_language_code}:{parser_utils.normalize_text(name, main_language_code)}"
+        if await self.get_nodes(NodeType.ENTRY, entry_id):
+            raise HTTPException(status_code=400, detail=f"Entry {entry_id} already exists")
         return await create_entry_node(
             self.project_name,
             EntryNodeCreate(name=name, main_language_code=main_language_code),
@@ -406,13 +417,22 @@ class TaxonomyGraph:
         """
         await get_current_transaction().run(query, {"id": entry, "startnodeid": start_node["id"]})
 
-    async def delete_node(self, label: NodeType, entry):
+    async def delete_node(self, label: NodeType, entry, if_match: str | None = None):
         """
         Helper function used for deleting a node with given id and label
 
         We don't really delete it because we have to keep track of modified nodes.
         We set the entry type label to REMOVED_<label>
         """
+        if label == NodeType.ENTRY:
+            await self._lock_project()
+            nodes = await self.get_nodes(label, entry)
+            if len(nodes) != 1:
+                raise HTTPException(status_code=409, detail="Entry moved or no longer exists.")
+            if if_match is not None and if_match != EntryNode(**nodes[0]["n"]).etag:
+                raise HTTPException(
+                    status_code=412, detail="Entry changed. Reload before deleting."
+                )
         modified = datetime.datetime.now().timestamp()
         # Remove node from is_before relation and attach node previous node to next node
         query = f"""
@@ -563,22 +583,41 @@ class TaxonomyGraph:
         }
         return stopwords_dict
 
-    async def update_node(self, label: NodeType, new_node: EntryNode):
+    async def update_node(
+        self, label: NodeType, new_node: EntryNode, child_changes: ChildChanges | None = None
+    ):
         """
-        Helper function used for updation of node with given id and label
+        Save an entry and its pending child edits under the same project lock.
         """
         # Get current node information and deleted keys
+        await self._lock_project()
         result = await self.get_nodes(label, new_node.id)
+        if len(result) != 1:
+            raise HTTPException(status_code=409, detail="Entry changed. Reload before saving.")
         curr_node = EntryNode(**result[0]["n"])
+        new_node.is_external = curr_node.is_external
+        new_node.original_taxonomy = curr_node.original_taxonomy
+        if "modified" in new_node.model_fields_set and new_node.modified != curr_node.modified:
+            raise HTTPException(status_code=409, detail="Entry changed. Reload before saving.")
+        if child_changes is not None:
+            children = await self.get_children(curr_node.id)
+            if {row["child.id"] for row in children} != set(child_changes.original):
+                raise HTTPException(
+                    status_code=409, detail="Children changed. Reload before saving."
+                )
 
         # Recompute normalized tags ids corresponding to entry tags
         new_node.recompute_tags_ids()
+        try:
+            new_node.recompute_id()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         # Build query
-        query = [f"""MATCH (n:{self.project_name}:{label.value}) WHERE n.id = $id """]
+        query = [f"""MATCH (n:{self.project_name}:{label.value}) WHERE n.id = $old_id """]
 
         modified = datetime.datetime.now().timestamp()
-        query.append(f"""\nSET n.modified = {modified}""")
+        new_node.modified = modified
 
         # Delete keys removed by user
         deleted_keys = (
@@ -590,25 +629,24 @@ class TaxonomyGraph:
         for key in deleted_keys:
             query.append(f"""\nREMOVE n.{key}\n""")
 
-        # Update keys
+        # The flattened fields include the new id, while MATCH needs the original id.
         data = new_node.flat_dict()
         for key in data.keys():
             query.append(f"""\nSET n.{key} = ${key}\n""")
 
-        # Update id if first translation of the main language has changed
-        new_node.recompute_id()
         id_changed = new_node.id != curr_node.id
         if id_changed:
+            if curr_node.is_external:
+                raise HTTPException(status_code=400, detail="Cannot rename an imported entry.")
             # check it does not already exists
             if len(await self.get_nodes(label, new_node.id)) != 0:
                 raise HTTPException(
                     status_code=400,
                     detail=(f"Can't change node id, entry {new_node.id} already exists"),
                 )
-            query.append("""\nSET n.id = $id\n""")
 
         query.append("""RETURN n""")
-        params = dict(data)
+        params = dict(data, old_id=curr_node.id)
         log.debug("update_node query: %s \nParam:%s", " ".join(query), params)
         result = await get_current_transaction().run(" ".join(query), params)
         updated_node = (await async_list(result))[0]["n"]
@@ -625,17 +663,39 @@ class TaxonomyGraph:
             await get_current_transaction().run(
                 query, {"id": updated_node["id"], "modified": modified}
             )
+        if child_changes is not None:
+            await self.update_node_children(updated_node["id"], child_changes.updated, modified)
+            children = await self.get_children(updated_node["id"])
+            return {**updated_node, "childIds": [row["child.id"] for row in children]}
         return updated_node
 
-    async def update_node_children(self, entry, new_children_ids):
+    async def update_node_children(self, entry, new_children_ids, modified=None):
         """
         Helper function used for updation of node children with given id
         """
-        modified = datetime.datetime.now().timestamp()
+        await self._lock_project()
+        parents = await self.get_nodes(NodeType.ENTRY, entry)
+        if len(parents) != 1:
+            raise HTTPException(status_code=409, detail="Parent changed. Reload before saving.")
+        if entry in new_children_ids:
+            raise HTTPException(status_code=400, detail="An entry cannot be its own child.")
+        parent = EntryNode(**parents[0]["n"])
         # Parse node ids from Neo4j Record object
         current_children = [record["child.id"] for record in list(await self.get_children(entry))]
         deleted_children = list(set(current_children) - set(new_children_ids))
         added_children = set(new_children_ids) - set(current_children)
+        if not added_children and not deleted_children:
+            return [], parent.etag
+        if modified is None:
+            # A child-only edit must invalidate confirmations without rewriting
+            # the parent's unchanged lines during export.
+            modified = datetime.datetime.now().timestamp()
+            await get_current_transaction().run(
+                f"MATCH (p:{self.project_name}:ENTRY {{id: $id}}) SET p.children_modified = $time",
+                id=entry,
+                time=modified,
+            )
+            parent.modified = modified
 
         # Delete relationships
         query = f"""
@@ -703,4 +763,4 @@ class TaxonomyGraph:
         """
         await get_current_transaction().run(query, {"children": existing_ids, "modified": modified})
 
-        return result
+        return result, parent.etag
