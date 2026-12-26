@@ -130,3 +130,41 @@ def test_add_and_delete_node_and_export(client):
     response = client.get("/test_taxonomy/test_branch/downloadexport")
     content = response.content.decode("utf-8")
     match_taxonomy(content, "tests/data/test.txt")
+
+
+@pytest.mark.parametrize(
+    "language, expected_id",
+    [("en", "en:yoghurts"), ("fr", "fr:yaourts")],
+)
+def test_edit_entry_updates_stored_id(client, language, expected_id):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry"
+    entry = client.get(f"{url}/en:yogurts").json()
+    if language == "en":
+        entry["tags"]["tags_en"].reverse()
+    else:
+        entry["mainLanguage"] = language
+
+    response = client.post(f"{url}/en:yogurts", json=entry)
+    assert response.status_code == 200
+    assert response.json()["id"] == expected_id
+
+    stored = client.get(f"{url}/{expected_id}")
+    assert stored.status_code == 200
+    assert stored.json()["id"] == expected_id
+    assert stored.json()["mainLanguage"] == language
+
+
+@pytest.mark.parametrize("translations", [None, [], [" "]])
+def test_edit_entry_requires_main_language_translation(client, translations):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry/en:yogurts"
+    entry = client.get(url).json()
+    entry["mainLanguage"] = "de"
+    if translations is not None:
+        entry["tags"]["tags_de"] = translations
+
+    response = client.post(url, json=entry)
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Missing translation for main language 'de'."
+    assert client.get(url).json()["mainLanguage"] == "en"

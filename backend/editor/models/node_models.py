@@ -72,8 +72,10 @@ class EntryNode(BaseModel):
 
         You must ensure you called recompute_tags_ids() before calling this method if needed
         """
-        main_tag_id = self.tags_ids[f"tags_ids_{self.main_language}"][0]
-        self.id = f"{self.main_language}:{main_tag_id}"
+        main_tag_ids = self.tags_ids.get(f"tags_ids_{self.main_language}")
+        if not main_tag_ids or not main_tag_ids[0]:
+            raise ValueError(f"Missing translation for main language '{self.main_language}'.")
+        self.id = f"{self.main_language}:{main_tag_ids[0]}"
 
     @model_validator(mode="before")
     @classmethod

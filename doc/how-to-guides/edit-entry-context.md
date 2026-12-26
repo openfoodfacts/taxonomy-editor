@@ -12,3 +12,14 @@ save your changes. Updating or removing a property also updates the context.
 Imported entries show their context without the edit link, preserving their
 existing read-only property behavior. Entries without these properties have no
 context section.
+
+## Change the main language
+
+Select **Show all existing translations**, then **Make main language** beside
+the translation you want to use. If the language has no translation yet, use
+**Show another language** and add one first. Switching away from English
+(`en`) or fallback translations (`xx`) requires confirmation.
+
+Choose **Save Changes** to update the entry ID. It uses the new language code
+and its first normalized translation. For example, switching from English
+to French can change `en:yogurts` to `fr:yaourts`.
