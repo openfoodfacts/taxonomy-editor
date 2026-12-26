@@ -5,6 +5,7 @@ Database helper functions for API
 import asyncio
 import datetime
 import logging
+import math
 import tempfile
 import urllib.request  # Sending requests
 from typing import Optional
@@ -44,6 +45,14 @@ from .models.project_models import ProjectCreate, ProjectEdit, ProjectStatus
 from .settings import EXTERNAL_TAXONOMIES
 
 log = logging.getLogger(__name__)
+
+
+def next_version(previous: float | None) -> float:
+    """Advance the version even if the clock stalls or moves backwards."""
+    now = datetime.datetime.now().timestamp()
+    if previous is not None and now <= previous:
+        return math.nextafter(previous, math.inf)
+    return now
 
 
 async def async_list(async_iterable):
@@ -417,6 +426,28 @@ class TaxonomyGraph:
         """
         await get_current_transaction().run(query, {"id": entry, "startnodeid": start_node["id"]})
 
+    async def _touch_child_list(self, parent: EntryNode):
+        """Invalidate stale edits without rewriting the parent's lines on export."""
+        parent.modified = next_version(parent.modified)
+        await get_current_transaction().run(
+            f"MATCH (p:{self.project_name}:ENTRY {{id: $id}}) SET p.children_modified = $time",
+            id=parent.id,
+            time=parent.modified,
+        )
+
+    async def _touch_parents(self, entry: str):
+        """A child rename or deletion changes what a parent's child IDs refer to."""
+        result = await get_current_transaction().run(
+            f"""
+            MATCH (child:{self.project_name}:ENTRY {{id: $id}})
+                  -[:is_child_of]->(parent:{self.project_name}:ENTRY)
+            RETURN DISTINCT parent
+            """,
+            id=entry,
+        )
+        for row in await async_list(result):
+            await self._touch_child_list(EntryNode(**row["parent"]))
+
     async def delete_node(self, label: NodeType, entry, if_match: str | None = None):
         """
         Helper function used for deleting a node with given id and label
@@ -433,6 +464,7 @@ class TaxonomyGraph:
                 raise HTTPException(
                     status_code=412, detail="Entry changed. Reload before deleting."
                 )
+            await self._touch_parents(entry)
         modified = datetime.datetime.now().timestamp()
         # Remove node from is_before relation and attach node previous node to next node
         query = f"""
@@ -616,7 +648,7 @@ class TaxonomyGraph:
         # Build query
         query = [f"""MATCH (n:{self.project_name}:{label.value}) WHERE n.id = $old_id """]
 
-        modified = datetime.datetime.now().timestamp()
+        modified = next_version(curr_node.modified)
         new_node.modified = modified
 
         # Delete keys removed by user
@@ -651,6 +683,7 @@ class TaxonomyGraph:
         result = await get_current_transaction().run(" ".join(query), params)
         updated_node = (await async_list(result))[0]["n"]
         if id_changed:
+            await self._touch_parents(updated_node["id"])
             # mark children as modified because the parent id has changed
             query = f"""
             MATCH
@@ -687,15 +720,8 @@ class TaxonomyGraph:
         if not added_children and not deleted_children:
             return [], parent.etag
         if modified is None:
-            # A child-only edit must invalidate confirmations without rewriting
-            # the parent's unchanged lines during export.
-            modified = datetime.datetime.now().timestamp()
-            await get_current_transaction().run(
-                f"MATCH (p:{self.project_name}:ENTRY {{id: $id}}) SET p.children_modified = $time",
-                id=entry,
-                time=modified,
-            )
-            parent.modified = modified
+            await self._touch_child_list(parent)
+            modified = parent.modified
 
         # Delete relationships
         query = f"""

@@ -315,3 +315,48 @@ def test_rename_cannot_make_entry_its_own_child(client):
     entry["childChanges"] = {"original": children, "updated": children + ["fr:yaourts"]}
     assert client.post(url, json=entry).status_code == 400
     assert client.get(url).json()["mainLanguage"] == "en"
+
+
+def test_child_version_after_clock_rollback(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry/en:yogurts"
+    with graph_db.SyncTransactionCtx() as session:
+        session.run("MATCH (n:ENTRY {id: 'en:yogurts'}) SET n.modified = 4102444800.0").consume()
+    stale = client.get(url).json()
+    response = client.post(f"{url}/children", json=["en:meat"])
+    assert response.status_code == 200
+    current = client.get(url).json()
+    assert current["modified"] > stale["modified"]
+    assert response.headers["etag"] == f'"{current["modified"]}"'
+    changes = {"original": ["en:meat"], "updated": []}
+    assert client.post(url, json=dict(stale, childChanges=changes)).status_code == 409
+    saved = client.post(url, json=dict(current, childChanges=changes))
+    assert saved.status_code == 200
+    assert saved.json()["modified"] > current["modified"]
+    assert client.get(url).json()["modified"] == saved.json()["modified"]
+
+
+def test_swapped_child_ids_invalidate_parent_edit(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry"
+    parent = client.get(f"{url}/en:yogurts").json()
+    children = [row[0] for row in client.get(f"{url}/en:yogurts/children").json()]
+    for old, new in [
+        ("banana-yogurts", "temporary"),
+        ("lemon-yogurts", "banana-yogurts"),
+        ("temporary", "lemon-yogurts"),
+    ]:
+        child = client.get(f"{url}/en:{old}").json()
+        child["tags"]["tags_en"] = [new]
+        assert client.post(f"{url}/en:{old}", json=child).status_code == 200
+
+    updated = [child for child in children if child != "en:banana-yogurts"]
+    parent["childChanges"] = {"original": children, "updated": updated}
+    assert client.post(f"{url}/en:yogurts", json=parent).status_code == 409
+
+
+def test_child_transfer_invalidates_parent_delete(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/nodes"
+    assert client.delete(f"{url}/en:passion-fruit-yogurts").status_code == 200
+    assert client.delete(f"{url}/en:yogurts", headers={"If-Match": '"null"'}).status_code == 412
