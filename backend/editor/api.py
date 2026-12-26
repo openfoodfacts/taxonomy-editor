@@ -446,7 +446,9 @@ async def edit_entry(request: Request, branch: str, taxonomy_name: str, entry: s
 
 
 @app.post("/{taxonomy_name}/{branch}/entry/{entry}/children")
-async def edit_entry_children(request: Request, branch: str, taxonomy_name: str, entry: str):
+async def edit_entry_children(
+    request: Request, response: Response, branch: str, taxonomy_name: str, entry: str
+):
     """
     Editing an entry's children in a taxonomy.
     New children can be added, old children can be removed.
@@ -455,9 +457,11 @@ async def edit_entry_children(request: Request, branch: str, taxonomy_name: str,
     taxonomy = TaxonomyGraph(branch, taxonomy_name)
     incoming_data = await request.json()
     try:
-        return await taxonomy.update_node_children(
+        result, etag = await taxonomy.update_node_children(
             parser_utils.normalize_entry_id(entry), incoming_data
         )
+        response.headers["ETag"] = etag
+        return result
     except HTTPException:
         await graph_db.get_current_transaction().rollback()
         raise

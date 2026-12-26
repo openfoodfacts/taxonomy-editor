@@ -46,6 +46,12 @@ class EntryNode(BaseModel):
     is_external: bool = False
     original_taxonomy: str | None = None
 
+    @property
+    def etag(self) -> str:
+        """Match the editor's string representation of whole-second timestamps."""
+        version = str(self.modified).removesuffix(".0") if self.modified is not None else "null"
+        return f'"{version}"'
+
     def flat_dict(self) -> dict[str, Any]:
         """
         Flatten the EntryNode model into a single dictionary.
@@ -101,6 +107,12 @@ class EntryNode(BaseModel):
             key: value for key, value in data.items() if not is_tag_property_or_comment(key)
         }
 
+        child_time = parsed_data.get("children_modified")
+        entry_time = parsed_data.get("modified")
+        if isinstance(child_time, (int, float)) and (
+            entry_time is None or isinstance(entry_time, (int, float)) and child_time > entry_time
+        ):
+            parsed_data["modified"] = child_time
         parsed_data["tags"] = parsed_data.get("tags", {})
         parsed_data["tags_ids"] = parsed_data.get("tags_ids", {})
         parsed_data["properties"] = parsed_data.get("properties", {})

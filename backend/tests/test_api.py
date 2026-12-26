@@ -246,6 +246,7 @@ def test_save_normalized_children_twice(client):
         response = client.post(url, json=entry)
         assert response.status_code == 200
         original = response.json()["childIds"]
+        assert response.json()["modified"] == client.get(url).json()["modified"]
         assert sorted(original) == sorted(row[0] for row in client.get(f"{url}/children").json())
     assert {"en:fresh-yogurt", "en:frozen-yogurt"} <= set(original)
 
@@ -282,3 +283,35 @@ def test_delete_rejects_stale_confirmation(client, reuse_id):
     assert client.delete(delete_url, headers=headers).status_code == 412
     modified = client.get(entry_url).json()["modified"]
     assert client.delete(delete_url, headers={"If-Match": f'"{modified}"'}).status_code == 200
+
+
+def test_standalone_children_invalidate_delete(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch"
+    entry = f"{url}/entry/en:yogurts"
+    delete = f"{url}/nodes/en:yogurts"
+    assert client.get(entry).json()["modified"] is None
+    response = client.post(f"{entry}/children", json=["en:meat"])
+    assert response.status_code == 200
+    assert client.delete(delete, headers={"If-Match": '"null"'}).status_code == 412
+    assert client.get(entry).json()["modified"] is not None
+    assert client.delete(delete, headers={"If-Match": response.headers["etag"]}).status_code == 200
+
+
+def test_delete_with_whole_second_version(client):
+    _upload_taxonomy(client)
+    with graph_db.SyncTransactionCtx() as session:
+        session.run("MATCH (n:ENTRY {id: 'en:yogurts'}) SET n.modified = 1796126400.0").consume()
+    url = "/test_taxonomy/test_branch/nodes/en:yogurts"
+    assert client.delete(url, headers={"If-Match": '"1796126400"'}).status_code == 200
+
+
+def test_rename_cannot_make_entry_its_own_child(client):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch/entry/en:yogurts"
+    entry = client.get(url).json()
+    children = [row[0] for row in client.get(f"{url}/children").json()]
+    entry["mainLanguage"] = "fr"
+    entry["childChanges"] = {"original": children, "updated": children + ["fr:yaourts"]}
+    assert client.post(url, json=entry).status_code == 400
+    assert client.get(url).json()["mainLanguage"] == "en"

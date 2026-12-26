@@ -429,8 +429,7 @@ class TaxonomyGraph:
             nodes = await self.get_nodes(label, entry)
             if len(nodes) != 1:
                 raise HTTPException(status_code=409, detail="Entry moved or no longer exists.")
-            version = nodes[0]["n"].get("modified", "null")
-            if if_match is not None and if_match != f'"{version}"':
+            if if_match is not None and if_match != EntryNode(**nodes[0]["n"]).etag:
                 raise HTTPException(
                     status_code=412, detail="Entry changed. Reload before deleting."
                 )
@@ -665,23 +664,38 @@ class TaxonomyGraph:
                 query, {"id": updated_node["id"], "modified": modified}
             )
         if child_changes is not None:
-            await self.update_node_children(updated_node["id"], child_changes.updated)
+            await self.update_node_children(updated_node["id"], child_changes.updated, modified)
             children = await self.get_children(updated_node["id"])
             return {**updated_node, "childIds": [row["child.id"] for row in children]}
         return updated_node
 
-    async def update_node_children(self, entry, new_children_ids):
+    async def update_node_children(self, entry, new_children_ids, modified=None):
         """
         Helper function used for updation of node children with given id
         """
-        modified = datetime.datetime.now().timestamp()
         await self._lock_project()
-        if len(await self.get_nodes(NodeType.ENTRY, entry)) != 1:
+        parents = await self.get_nodes(NodeType.ENTRY, entry)
+        if len(parents) != 1:
             raise HTTPException(status_code=409, detail="Parent changed. Reload before saving.")
+        if entry in new_children_ids:
+            raise HTTPException(status_code=400, detail="An entry cannot be its own child.")
+        parent = EntryNode(**parents[0]["n"])
         # Parse node ids from Neo4j Record object
         current_children = [record["child.id"] for record in list(await self.get_children(entry))]
         deleted_children = list(set(current_children) - set(new_children_ids))
         added_children = set(new_children_ids) - set(current_children)
+        if not added_children and not deleted_children:
+            return [], parent.etag
+        if modified is None:
+            # A child-only edit must invalidate confirmations without rewriting
+            # the parent's unchanged lines during export.
+            modified = datetime.datetime.now().timestamp()
+            await get_current_transaction().run(
+                f"MATCH (p:{self.project_name}:ENTRY {{id: $id}}) SET p.children_modified = $time",
+                id=entry,
+                time=modified,
+            )
+            parent.modified = modified
 
         # Delete relationships
         query = f"""
@@ -749,4 +763,4 @@ class TaxonomyGraph:
         """
         await get_current_transaction().run(query, {"children": existing_ids, "modified": modified})
 
-        return result
+        return result, parent.etag
