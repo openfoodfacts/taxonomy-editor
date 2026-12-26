@@ -260,3 +260,25 @@ def test_imported_entry_cannot_be_renamed(client):
     entry.update(mainLanguage="fr", isExternal=False)
     assert client.post(url, json=entry).status_code == 400
     assert client.get(url).json()["isExternal"]
+
+
+@pytest.mark.parametrize("reuse_id", [False, True])
+def test_delete_rejects_stale_confirmation(client, reuse_id):
+    _upload_taxonomy(client)
+    url = "/test_taxonomy/test_branch"
+    entry_url = f"{url}/entry/en:yogurts"
+    delete_url = f"{url}/nodes/en:yogurts"
+    entry = client.get(entry_url).json()
+    assert entry["modified"] is None
+    headers = {"If-Match": '"null"'}
+    entry["mainLanguage"] = "fr"
+    assert client.post(entry_url, json=entry).status_code == 200
+    if not reuse_id:
+        assert client.delete(delete_url, headers=headers).status_code == 409
+        return
+
+    replacement = {"name": "Yogurts", "main_language_code": "en"}
+    assert client.post(f"{url}/entry", json=replacement).status_code == 201
+    assert client.delete(delete_url, headers=headers).status_code == 412
+    modified = client.get(entry_url).json()["modified"]
+    assert client.delete(delete_url, headers={"If-Match": f'"{modified}"'}).status_code == 200

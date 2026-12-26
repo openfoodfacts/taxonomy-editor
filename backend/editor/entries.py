@@ -417,13 +417,23 @@ class TaxonomyGraph:
         """
         await get_current_transaction().run(query, {"id": entry, "startnodeid": start_node["id"]})
 
-    async def delete_node(self, label: NodeType, entry):
+    async def delete_node(self, label: NodeType, entry, if_match: str | None = None):
         """
         Helper function used for deleting a node with given id and label
 
         We don't really delete it because we have to keep track of modified nodes.
         We set the entry type label to REMOVED_<label>
         """
+        if label == NodeType.ENTRY:
+            await self._lock_project()
+            nodes = await self.get_nodes(label, entry)
+            if len(nodes) != 1:
+                raise HTTPException(status_code=409, detail="Entry moved or no longer exists.")
+            version = nodes[0]["n"].get("modified", "null")
+            if if_match is not None and if_match != f'"{version}"':
+                raise HTTPException(
+                    status_code=412, detail="Entry changed. Reload before deleting."
+                )
         modified = datetime.datetime.now().timestamp()
         # Remove node from is_before relation and attach node previous node to next node
         query = f"""

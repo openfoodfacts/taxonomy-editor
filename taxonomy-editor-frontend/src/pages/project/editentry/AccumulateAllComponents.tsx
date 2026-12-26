@@ -86,6 +86,7 @@ const AccumulateAllComponents = ({
   const [updateChildren, setUpdateChildren] = useState(null); // Storing updates of children in node
   const [previousUpdateChildren, setPreviousUpdateChildren] = useState(null); // Tracking changes of children
   const [open, setOpen] = useState(false); // Used for Dialog component
+  const [isSaving, setIsSaving] = useState(false);
   const [isSaveError, setIsSaveError] = useState(false); // Used for displaying error message if save failed
   const [saveErrorMessage, setSaveErrorMessage] = useState(""); // Error message if save failed
   const navigate = useNavigate();
@@ -140,7 +141,7 @@ const AccumulateAllComponents = ({
 
   // Function handling updation of node
   const handleSubmit = () => {
-    if (!nodeObject) return;
+    if (!nodeObject || isSaving) return;
     const { id: _, ...data } = { ...nodeObject }; // ID not allowed in POST
 
     const dataToBeSent: Record<string, unknown> = {};
@@ -156,6 +157,7 @@ const AccumulateAllComponents = ({
         updated: updateChildren,
       };
     }
+    setIsSaving(true);
     fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -183,13 +185,14 @@ const AccumulateAllComponents = ({
             `/${toSnakeCase(taxonomyName)}/${branchName}/entry/${newId}`,
           );
         } else {
-          refetch();
+          await refetch();
         }
       })
       .catch((error) => {
         setIsSaveError(true);
         setSaveErrorMessage(error.message);
-      });
+      })
+      .finally(() => setIsSaving(false));
   };
   return (
     <Box>
@@ -210,6 +213,7 @@ const AccumulateAllComponents = ({
                 previousUpdateChildren={previousUpdateChildren}
                 setPreviousUpdateChildren={setPreviousUpdateChildren}
                 hasChanges={hasChanges}
+                isSaving={isSaving}
               />
               <EntryContext node={nodeObject} isReadOnly={isReadOnly} />
               <ListTranslations
@@ -235,6 +239,7 @@ const AccumulateAllComponents = ({
                 >
                   <Button
                     onClick={handleSubmit}
+                    disabled={isSaving}
                     variant="contained"
                     sx={{
                       minHeight: "3rem",

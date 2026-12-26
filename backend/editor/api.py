@@ -475,7 +475,7 @@ async def delete_node(request: Request, branch: str, taxonomy_name: str, id: str
     taxonomy = TaxonomyGraph(branch, taxonomy_name)
     label = taxonomy.get_label(id)
     node_id = parser_utils.normalize_entry_id(id) if label == NodeType.ENTRY else id
-    await taxonomy.delete_node(label, node_id)
+    await taxonomy.delete_node(label, node_id, request.headers.get("If-Match"))
 
 
 @app.delete("/{taxonomy_name}/{branch}", status_code=status.HTTP_204_NO_CONTENT)

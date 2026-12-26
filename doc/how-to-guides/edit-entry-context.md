@@ -31,3 +31,7 @@ reloading the page and applying them to the latest version.
 If the connection drops during a save, search for the entry in a new tab
 using the new translation. Check its main language and children before
 retrying. The previous URL may now belong to a different entry.
+
+Wait for a save to finish before adding or removing more children. If the
+entry changes while the delete dialog is open, the editor rejects the stale
+confirmation. Reload and verify the entry before opening the dialog again.

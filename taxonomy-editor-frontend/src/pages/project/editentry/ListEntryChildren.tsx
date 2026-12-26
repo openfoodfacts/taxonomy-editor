@@ -31,6 +31,7 @@ const ListEntryChildren = ({
   previousUpdateChildren,
   setPreviousUpdateChildren,
   hasChanges,
+  isSaving,
 }) => {
   const [newChild, setNewChild] = useState("");
   const [newLanguageCode, setNewLanguageCode] = useState("");
@@ -102,6 +103,7 @@ const ListEntryChildren = ({
         <IconButton
           sx={{ ml: 1, color: greyHexCode }}
           onClick={handleOpenDialog}
+          disabled={isSaving}
         >
           <AddBoxIcon />
         </IconButton>
@@ -138,6 +140,7 @@ const ListEntryChildren = ({
             <IconButton
               sx={{ ml: 1, color: greyHexCode }}
               onClick={() => handleDeleteChild(index)}
+              disabled={isSaving}
             >
               <DeleteOutlineIcon />
             </IconButton>
