@@ -5,8 +5,10 @@ are then correctly reflected in the exported file.
 We use plain text export to avoid dealing with github
 """
 
+import asyncio
+
 import pytest
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 
 from editor import graph_db
 from editor.controllers import project_controller
@@ -324,6 +326,32 @@ async def test_change_entry_id(taxonomy_test):
 
 
 @pytest.mark.anyio
+async def test_change_main_language(taxonomy_test):
+    async with graph_db.TransactionCtx():
+        # make french the main language of entry yogurts
+        (node_data,) = await taxonomy_test.get_nodes(NodeType.ENTRY, "en:yogurts")
+        node = EntryNode(**dict(node_data["n"]))
+        node.main_language = "fr"
+        await taxonomy_test.update_node(NodeType.ENTRY, node)
+    background_tasks = FakeBackgroundTask()
+    file_path = taxonomy_test.dump_taxonomy(background_tasks)
+    result = list(open(file_path))
+    # expected output
+    expected = list(open("tests/data/test.txt"))
+    # french translations are now first
+    expected[8], expected[9] = expected[9], expected[8]
+    # parent renamed for banana yogurts, etc.
+    expected[16] = expected[25] = expected[32] = expected[35] = "< fr: yaourts\n"
+    # also properties were re-ordered on rewritten entries (linting)
+    expected.insert(11, expected.pop(13))
+    expected.insert(20, expected.pop(22))
+    expected.insert(39, expected.pop(41))
+    assert result == expected
+    # clean files
+    await background_tasks.run()
+
+
+@pytest.mark.anyio
 async def test_remove_entry(taxonomy_test):
     async with graph_db.TransactionCtx():
         # remove "yaourts allégés"
@@ -359,3 +387,23 @@ async def test_remove_entry(taxonomy_test):
     assert result == expected
     # clean files
     await background_tasks.run()
+
+
+@pytest.mark.anyio
+async def test_concurrent_renames(taxonomy_test):
+    async def rename(entry_id):
+        try:
+            async with graph_db.TransactionCtx():
+                (record,) = await taxonomy_test.get_nodes(NodeType.ENTRY, entry_id)
+                node = EntryNode(**record["n"])
+                node.main_language = "fr"
+                node.tags["tags_fr"] = ["Commun"]
+                await taxonomy_test.update_node(NodeType.ENTRY, node)
+            return 200
+        except HTTPException as error:
+            return error.status_code
+
+    results = await asyncio.gather(rename("en:yogurts"), rename("en:meat"))
+    assert sorted(results) == [200, 400]
+    async with graph_db.TransactionCtx():
+        assert len(await taxonomy_test.get_nodes(NodeType.ENTRY, "fr:commun")) == 1

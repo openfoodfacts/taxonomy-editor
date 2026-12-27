@@ -23,11 +23,6 @@ import { ENTER_KEYCODE } from "@/constants";
 import { greyHexCode } from "@/constants";
 import equal from "fast-deep-equal";
 
-interface Relations {
-  index: string;
-  child: string;
-}
-
 const ListEntryChildren = ({
   url,
   urlPrefix,
@@ -36,8 +31,8 @@ const ListEntryChildren = ({
   previousUpdateChildren,
   setPreviousUpdateChildren,
   hasChanges,
+  isSaving,
 }) => {
-  const [relations, setRelations] = useState<Relations[]>([]);
   const [newChild, setNewChild] = useState("");
   const [newLanguageCode, setNewLanguageCode] = useState("");
   const [openDialog, setOpenDialog] = useState(false); // Used for Dialog component
@@ -49,23 +44,13 @@ const ListEntryChildren = ({
     isPending,
     isError,
     errorMessage,
-  } = useFetch(url);
+  } = useFetch<[string][]>(url);
 
   useEffect(() => {
     if (incomingData) {
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-expect-error
-      setUpdateNodeChildren(incomingData.map((el) => el?.[0]));
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-expect-error
-      setPreviousUpdateChildren(incomingData.map((el) => el?.[0]));
-      const arrayData: Relations[] = [];
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-expect-error
-      incomingData.map((el) =>
-        arrayData.push({ index: Math.random().toString(), child: el?.[0] }),
-      );
-      setRelations(arrayData);
+      const ids = incomingData.map(([id]) => id);
+      setUpdateNodeChildren(ids);
+      setPreviousUpdateChildren(ids);
     }
   }, [incomingData, setPreviousUpdateChildren, setUpdateNodeChildren]);
 
@@ -79,24 +64,12 @@ const ListEntryChildren = ({
 
   const handleAddChild = () => {
     const newChildID = newLanguageCode + ":" + newChild; // Reconstructing node ID
-    setRelations([
-      ...relations,
-      { index: Math.random().toString(), child: newChildID },
-    ]);
-    setUpdateNodeChildren((prevState) => {
-      const duplicateData = [...prevState];
-      duplicateData.push(newChildID);
-      return duplicateData;
-    });
+    setUpdateNodeChildren((prevState) => [...prevState, newChildID]);
     setOpenDialog(false);
   };
 
   const handleDeleteChild = (index) => {
-    const newRelations = relations.filter((obj) => !(index === obj.index));
-    setRelations(newRelations);
-    // Updated tags assigned for later use
-    const tagsToBeInserted = newRelations.map((el) => el.child);
-    setUpdateNodeChildren(tagsToBeInserted);
+    setUpdateNodeChildren(updateChildren.filter((_, i) => i !== index));
   };
 
   // Check error in fetch
@@ -120,7 +93,7 @@ const ListEntryChildren = ({
     <Box>
       <Stack direction="row" alignItems="center">
         <Typography sx={{ ml: 4 }} variant="h5">
-          {!relations.length ? "No children" : "Children"}
+          {!updateChildren?.length ? "No children" : "Children"}
         </Typography>
         {!incomingData && (
           <Box sx={{ textAlign: "left", m: 3 }}>
@@ -130,6 +103,7 @@ const ListEntryChildren = ({
         <IconButton
           sx={{ ml: 1, color: greyHexCode }}
           onClick={handleOpenDialog}
+          disabled={isSaving}
         >
           <AddBoxIcon />
         </IconButton>
@@ -148,29 +122,25 @@ const ListEntryChildren = ({
 
       {/* Renders parents or children of the node */}
       <Stack direction="row" flexWrap="wrap">
-        {relations.map((relationObject) => (
-          <Stack
-            key={relationObject["index"]}
-            direction="row"
-            alignItems="center"
-          >
+        {updateChildren?.map((child, index) => (
+          <Stack key={`${child}-${index}`} direction="row" alignItems="center">
             <Link
               to={
                 // Is this a newly created child node that hasn't been saved yet?
-                updateChildren.includes(relationObject["child"]) &&
-                !previousUpdateChildren.includes(relationObject["child"])
+                !previousUpdateChildren.includes(child)
                   ? "#"
-                  : `${urlPrefix}/entry/${relationObject["child"]}`
+                  : `${urlPrefix}/entry/${child}`
               }
               style={{ color: "#0064c8", display: "inline-block" }}
             >
               <Typography sx={{ ml: 8 }} variant="h6">
-                {relationObject["child"]}
+                {child}
               </Typography>
             </Link>
             <IconButton
               sx={{ ml: 1, color: greyHexCode }}
-              onClick={() => handleDeleteChild(relationObject["index"])}
+              onClick={() => handleDeleteChild(index)}
+              disabled={isSaving}
             >
               <DeleteOutlineIcon />
             </IconButton>

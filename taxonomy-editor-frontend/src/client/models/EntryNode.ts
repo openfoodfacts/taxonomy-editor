@@ -4,6 +4,7 @@
 /* eslint-disable */
 export type EntryNode = {
   id: string;
+  modified?: number | null;
   precedingLines?: Array<string>;
   mainLanguage: string;
   tags: Record<string, Array<string>>;
