@@ -110,6 +110,7 @@ const EditEntry = ({ taxonomyName, branchName, id }: EditEntryProps) => {
 
       {/* Renders node info based on id */}
       <AccumulateAllComponents
+        key={baseUrl + "/" + id}
         id={id}
         taxonomyName={taxonomyName}
         branchName={branchName}

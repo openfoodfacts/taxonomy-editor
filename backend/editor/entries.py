@@ -435,6 +435,24 @@ class TaxonomyGraph:
             time=parent.modified,
         )
 
+    async def _touch_children(self, ids: list[str]):
+        """Advance each child's own version and mark its parent lines for export."""
+        if not ids:
+            return
+        tx = get_current_transaction()
+        result = await tx.run(
+            f"MATCH (c:{self.project_name}:ENTRY) WHERE c.id IN $ids RETURN c", ids=ids
+        )
+        children = [EntryNode(**row["c"]) for row in await async_list(result)]
+        await tx.run(
+            f"""
+            UNWIND $updates AS update
+            MATCH (c:{self.project_name}:ENTRY {{id: update.id}})
+            SET c.modified = update.time
+            """,
+            updates=[{"id": c.id, "time": next_version(c.modified)} for c in children],
+        )
+
     async def _touch_parents(self, entry: str):
         """A child rename or deletion changes what a parent's child IDs refer to."""
         result = await get_current_transaction().run(
@@ -465,6 +483,7 @@ class TaxonomyGraph:
                     status_code=412, detail="Entry changed. Reload before deleting."
                 )
             await self._touch_parents(entry)
+            await self._touch_children([row["child.id"] for row in await self.get_children(entry)])
         modified = datetime.datetime.now().timestamp()
         # Remove node from is_before relation and attach node previous node to next node
         query = f"""
@@ -487,20 +506,16 @@ class TaxonomyGraph:
             DELETE r
             // transfer child
             CREATE (child_node) -[:is_child_of]->(parent_node)
-            // mark modified
-            SET child_node.modified = $modified
         """
-        await get_current_transaction().run(query, {"id": entry, "modified": modified})
-        # or if no transfer is needed (no grand parent), just mark children as modified
+        await get_current_transaction().run(query, {"id": entry})
+        # Remove remaining links when there is no grandparent.
         query = f"""
             // Find relations to be removed using node ID
             MATCH (child_node)-[r:is_child_of]->(deleted_node:{self.project_name}:{label.value})
                 WHERE deleted_node.id = $id
             DELETE r
-            // mark children as modified
-            SET child_node.modified = $modified
         """
-        await get_current_transaction().run(query, {"id": entry, "modified": modified})
+        await get_current_transaction().run(query, {"id": entry})
         # change label of node to be deleted
         query = f"""
             MATCH (deleted_node:{self.project_name}:{label.value})
@@ -684,25 +699,17 @@ class TaxonomyGraph:
         updated_node = (await async_list(result))[0]["n"]
         if id_changed:
             await self._touch_parents(updated_node["id"])
-            # mark children as modified because the parent id has changed
-            query = f"""
-            MATCH
-                (child:{self.project_name}:ENTRY)
-                - [:is_child_of] ->
-                (parent:{self.project_name}:ENTRY)
-            WHERE parent.id = $id
-            SET child.modified = $modified
-            """
-            await get_current_transaction().run(
-                query, {"id": updated_node["id"], "modified": modified}
-            )
+            children = await self.get_children(updated_node["id"])
+            await self._touch_children([row["child.id"] for row in children])
         if child_changes is not None:
-            await self.update_node_children(updated_node["id"], child_changes.updated, modified)
+            await self.update_node_children(
+                updated_node["id"], child_changes.updated, parent_updated=True
+            )
             children = await self.get_children(updated_node["id"])
             return {**updated_node, "childIds": [row["child.id"] for row in children]}
         return updated_node
 
-    async def update_node_children(self, entry, new_children_ids, modified=None):
+    async def update_node_children(self, entry, new_children_ids, parent_updated=False):
         """
         Helper function used for updation of node children with given id
         """
@@ -719,9 +726,8 @@ class TaxonomyGraph:
         added_children = set(new_children_ids) - set(current_children)
         if not added_children and not deleted_children:
             return [], parent.etag
-        if modified is None:
+        if not parent_updated:
             await self._touch_child_list(parent)
-            modified = parent.modified
 
         # Delete relationships
         query = f"""
@@ -733,15 +739,6 @@ class TaxonomyGraph:
             DELETE rel
         """
         await get_current_transaction().run(query, {"id": entry, "children": deleted_children})
-        # update children modified property
-        query = f"""
-            MATCH (child:{self.project_name}:ENTRY)
-            WHERE child.id in $children
-            SET child.modified = $modified
-        """
-        await get_current_transaction().run(
-            query, {"children": deleted_children, "modified": modified}
-        )
 
         # get non-existing nodes
         query = f"""
@@ -780,13 +777,6 @@ class TaxonomyGraph:
                 query, {"id": entry, "child_id": child_id}
             )
             result = list(await _result.value())
-        # update modified of existing but added children entries
-        # update children modified property
-        query = f"""
-            MATCH (child:{self.project_name}:ENTRY)
-            WHERE child.id in $children
-            SET child.modified = $modified
-        """
-        await get_current_transaction().run(query, {"children": existing_ids, "modified": modified})
+        await self._touch_children(deleted_children + existing_ids)
 
         return result, parent.etag

@@ -360,3 +360,37 @@ def test_child_transfer_invalidates_parent_delete(client):
     url = "/test_taxonomy/test_branch/nodes"
     assert client.delete(f"{url}/en:passion-fruit-yogurts").status_code == 200
     assert client.delete(f"{url}/en:yogurts", headers={"If-Match": '"null"'}).status_code == 412
+    children = client.get("/test_taxonomy/test_branch/entry/en:yogurts/children").json()
+    assert "fr:yaourts-au-fruit-de-la-passion-alleges" in [row[0] for row in children]
+
+
+@pytest.mark.parametrize("operation", ["rename", "delete", "transfer", "detach", "attach"])
+def test_parent_changes_advance_child_version(client, operation):
+    _upload_taxonomy(client)
+    base = "/test_taxonomy/test_branch"
+    parent = "en:beef" if operation == "transfer" else "en:meat"
+    child = "en:roast-beef" if operation == "transfer" else "en:beef"
+    if operation == "attach":
+        child = "en:vegetable"
+    with graph_db.SyncTransactionCtx() as session:
+        session.run(
+            "MATCH (n:ENTRY {id: $id}) SET n.children_modified = 4102444800.0", id=child
+        ).consume()
+    url = f"{base}/entry/{parent}"
+    if operation == "rename":
+        entry = client.get(url).json()
+        entry["tags"]["tags_en"] = ["renamed"]
+        assert client.post(url, json=entry).status_code == 200
+    elif operation in ("delete", "transfer"):
+        assert client.delete(f"{base}/nodes/{parent}").status_code == 200
+    else:
+        children = [row[0] for row in client.get(f"{url}/children").json()]
+        if operation == "attach":
+            children.append(child)
+        else:
+            children.remove(child)
+        assert client.post(f"{url}/children", json=children).status_code == 200
+
+    assert client.get(f"{base}/entry/{child}").json()["modified"] > 4102444800.0
+    headers = {"If-Match": '"4102444800"'}
+    assert client.delete(f"{base}/nodes/{child}", headers=headers).status_code == 412

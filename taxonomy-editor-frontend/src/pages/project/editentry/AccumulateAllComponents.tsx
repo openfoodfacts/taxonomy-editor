@@ -95,14 +95,14 @@ const AccumulateAllComponents = ({
     setPreviousUpdateChildren(updateChildren);
   }
 
+  const childrenChanged = !equal(updateChildren, previousUpdateChildren);
   const hasChanges = !nodeObject
     ? false
-    : !equal(nodeObject, originalNodeObject) ||
-      !equal(updateChildren, previousUpdateChildren);
+    : !equal(nodeObject, originalNodeObject) || childrenChanged;
 
   if (
     (!nodeObject && node) ||
-    (originalNodeObject && !equal(node, originalNodeObject))
+    (originalNodeObject && !childrenChanged && !equal(node, originalNodeObject))
   ) {
     setNodeObject(node);
     setOriginalNodeObject(node);
@@ -151,7 +151,7 @@ const AccumulateAllComponents = ({
         dataToBeSent[key] = data[key];
       }
     });
-    if (isEntry && !equal(updateChildren, previousUpdateChildren)) {
+    if (isEntry && childrenChanged) {
       dataToBeSent.childChanges = {
         original: previousUpdateChildren,
         updated: updateChildren,
@@ -206,6 +206,7 @@ const AccumulateAllComponents = ({
                 linkHrefPrefix={urlPrefix}
               />
               <ListEntryChildren
+                key={nodeObject.modified}
                 url={url + "/children"}
                 urlPrefix={urlPrefix}
                 updateChildren={updateChildren}
