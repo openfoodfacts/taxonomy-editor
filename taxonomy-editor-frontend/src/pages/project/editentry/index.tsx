@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import {
   Typography,
   Stack,
+  Snackbar,
   IconButton,
   Alert,
   Button,
@@ -34,6 +35,8 @@ const EditEntry = ({ taxonomyName, branchName, id }: EditEntryProps) => {
     version: string;
   } | null>(null);
   const [deleteError, setDeleteError] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const closeSaveSuccess = () => setSaveSuccess(false);
   const [openSuccessDialog, setOpenSuccessDialog] = useState(false);
 
   const { data: node } = useQuery({
@@ -115,7 +118,25 @@ const EditEntry = ({ taxonomyName, branchName, id }: EditEntryProps) => {
         taxonomyName={taxonomyName}
         branchName={branchName}
         isReadOnly={isExternalNode}
+        onSaved={() => setSaveSuccess(true)}
       />
+
+      {/* Snackbar for acknowledgment of update */}
+      <Snackbar
+        anchorOrigin={{ vertical: "top", horizontal: "right" }}
+        open={saveSuccess}
+        autoHideDuration={3000}
+        onClose={closeSaveSuccess}
+      >
+        <Alert
+          elevation={6}
+          variant="filled"
+          onClose={closeSaveSuccess}
+          severity="success"
+        >
+          The node has been successfully updated!
+        </Alert>
+      </Snackbar>
 
       {/* Dialog box for confirmation of deletion of node */}
       <Dialog open={!!deleteTarget}>

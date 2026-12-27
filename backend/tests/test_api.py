@@ -364,8 +364,17 @@ def test_child_transfer_invalidates_parent_delete(client):
     assert "fr:yaourts-au-fruit-de-la-passion-alleges" in [row[0] for row in children]
 
 
-@pytest.mark.parametrize("operation", ["rename", "delete", "transfer", "detach", "attach"])
-def test_parent_changes_advance_child_version(client, operation):
+@pytest.mark.parametrize(
+    "operation, expected_parents",
+    [
+        ("rename", ["en:renamed"]),
+        ("delete", []),
+        ("transfer", ["en:meat"]),
+        ("detach", []),
+        ("attach", ["en:meat"]),
+    ],
+)
+def test_parent_changes_advance_child_version(client, operation, expected_parents):
     _upload_taxonomy(client)
     base = "/test_taxonomy/test_branch"
     parent = "en:beef" if operation == "transfer" else "en:meat"
@@ -391,6 +400,7 @@ def test_parent_changes_advance_child_version(client, operation):
             children.remove(child)
         assert client.post(f"{url}/children", json=children).status_code == 200
 
+    assert client.get(f"{base}/entry/{child}/parents").json() == expected_parents
     assert client.get(f"{base}/entry/{child}").json()["modified"] > 4102444800.0
     headers = {"If-Match": '"4102444800"'}
     assert client.delete(f"{base}/nodes/{child}", headers=headers).status_code == 412

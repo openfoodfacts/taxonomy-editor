@@ -20,6 +20,7 @@ interface AccumulateAllComponentsProps {
   taxonomyName: string;
   branchName: string;
   isReadOnly: boolean;
+  onSaved: () => void;
 }
 
 /**
@@ -33,6 +34,7 @@ const AccumulateAllComponents = ({
   taxonomyName,
   branchName,
   isReadOnly,
+  onSaved,
 }: AccumulateAllComponentsProps) => {
   // Finding URL to send requests
   const url = createURL(taxonomyName, branchName, id);
@@ -85,7 +87,6 @@ const AccumulateAllComponents = ({
     useState<DestructuredEntryNode | null>(null); // For tracking changes
   const [updateChildren, setUpdateChildren] = useState(null); // Storing updates of children in node
   const [previousUpdateChildren, setPreviousUpdateChildren] = useState(null); // Tracking changes of children
-  const [open, setOpen] = useState(false); // Used for Dialog component
   const [isSaving, setIsSaving] = useState(false);
   const [isSaveError, setIsSaveError] = useState(false); // Used for displaying error message if save failed
   const [saveErrorMessage, setSaveErrorMessage] = useState(""); // Error message if save failed
@@ -135,7 +136,6 @@ const AccumulateAllComponents = ({
 
   // Helper functions for Dialog component
   const handleClose = () => {
-    setOpen(false);
     setIsSaveError(false);
   };
 
@@ -179,7 +179,7 @@ const AccumulateAllComponents = ({
           setUpdateChildren(saved.childIds);
           setPreviousUpdateChildren(saved.childIds);
         }
-        setOpen(true);
+        onSaved();
         if (newId !== id) {
           navigate(
             `/${toSnakeCase(taxonomyName)}/${branchName}/entry/${newId}`,
@@ -267,22 +267,6 @@ const AccumulateAllComponents = ({
           />
         </>
       )}
-      {/* Snackbar for acknowledgment of update */}
-      <Snackbar
-        anchorOrigin={{ vertical: "top", horizontal: "right" }}
-        open={open}
-        autoHideDuration={3000}
-        onClose={handleClose}
-      >
-        <Alert
-          elevation={6}
-          variant="filled"
-          onClose={handleClose}
-          severity="success"
-        >
-          The node has been successfully updated!
-        </Alert>
-      </Snackbar>
       <Snackbar
         anchorOrigin={{ vertical: "top", horizontal: "right" }}
         open={isSaveError}

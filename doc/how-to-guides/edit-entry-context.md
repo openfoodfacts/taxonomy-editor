@@ -35,3 +35,14 @@ retrying. The previous URL may now belong to a different entry.
 Wait for a save to finish before adding or removing more children. If the
 entry changes while the delete dialog is open, the editor rejects the stale
 confirmation. Reload and verify the entry before opening the dialog again.
+
+### Upgrades and rollbacks
+
+Deploy the editor and API together. Pause writes during upgrades and rollbacks
+until editors have copied pending edits, closed any delete dialogs and reloaded
+their tabs. Before resuming edits, look up each entry again and check its ID
+and children.
+
+An older tab can report success when its separate child update failed after
+a rename. An older API can ignore a pending delete confirmation's `If-Match`
+header and delete a different entry that now uses the old ID.
