@@ -56,10 +56,30 @@ class WriteTaxonomy:
         lc_list.sort(key=lambda name: (priority.get(name[:2], 100), name))
         return lc_list
 
-    def get_tags_line(self, node, lc):
+    @staticmethod
+    def get_source_prefixes(source_lines):
+        """Associate node keys with the prefix used for them in the original lines
+
+        Language codes are stored with "_" in the node keys, but taxonomies use both
+        "zh-CN" and "zh_CN", so we need the original lines to know which one to write.
+        """
+        prefixes = {}
+        for line in source_lines:
+            if line.startswith(("#", "<")):
+                continue
+            name, *others = (part.strip() for part in line.split(":", 2))
+            if others:
+                prefixes["tags_" + name.replace("-", "_")] = name
+            if len(others) > 1:
+                lc = others[0]
+                prefixes[f"prop_{name}_{lc.replace('-', '_')}"] = f"{name}:{lc}"
+        return prefixes
+
+    def get_tags_line(self, node, lc, source_prefixes=None):
         """return a string that should look like the original line"""
         line = (", ").join(node["tags_" + lc])
-        return lc + ": " + line
+        prefix = (source_prefixes or {}).get("tags_" + lc, lc)
+        return prefix + ": " + line
 
     @staticmethod
     def property_sort_key(property):
@@ -80,12 +100,12 @@ class WriteTaxonomy:
         # note: using the fact that we are sure to find language code after the first underscore
         return sorted(values, key=self.property_sort_key)
 
-    def get_property_line(self, node, property):
+    def get_property_line(self, node, property, source_prefixes=None):
         """return a string that should look like the original property line"""
         property_name, lc = property.rsplit("_", 1)
         property_value = node["prop_" + property]
-        line = property_name + ":" + lc + ": " + property_value
-        return line
+        prefix = (source_prefixes or {}).get("prop_" + property, property_name + ":" + lc)
+        return prefix + ": " + property_value
 
     def get_parents_lines(self, parents):
         for parent in parents:
@@ -113,7 +133,13 @@ class WriteTaxonomy:
             yield from self.iter_node_lines(node, parents)
             previous_block_id = node["id"]
 
-    def iter_node_lines(self, node, parents):
+    def iter_node_lines(self, node, parents, source_lines=()):
+        """yield the lines of a node
+
+        :param source_lines: lines of this node in the original file, if known.
+            They are used to keep the original spelling of language codes.
+        """
+        source_prefixes = self.get_source_prefixes(source_lines)
         has_content = node["id"] not in ["__header__", "__footer__"]
         # comments
         yield from node.get("preceding_lines", [])
@@ -131,16 +157,16 @@ class WriteTaxonomy:
                 main_language = node.pop("main_language")
                 tags_lc.remove(main_language)
                 yield from node.get("tags_" + main_language + "_comments", [])
-                yield self.get_tags_line(node, main_language)
+                yield self.get_tags_line(node, main_language, source_prefixes)
                 # more synonyms after
                 for lc in tags_lc:
                     yield from node.get("tags_" + lc + "_comments", [])
-                    yield self.get_tags_line(node, lc)
+                    yield self.get_tags_line(node, lc, source_prefixes)
                 # properties
                 properties_list = self.list_property_and_lc(node)
                 for property in properties_list:
                     yield from node.get("prop_" + property + "_comments", [])
-                    yield self.get_property_line(node, property)
+                    yield self.get_property_line(node, property, source_prefixes)
                 # final comments
                 yield from node.get("end_comments", [])
 

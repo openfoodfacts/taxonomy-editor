@@ -223,9 +223,10 @@ class TaxonomyParser:
             # reset the comments list
             comments[:] = []
 
-    _language_code_prefix = re.compile(
-        r"[a-zA-Z][a-zA-Z][a-zA-Z]?([-_][a-zA-Z][a-zA-Z][a-zA-Z]?)?:"
-    )
+    # A language code, with an optional region (pt-br, zh_CN) or script (zh-hans).
+    # 4 letters subtags are only accepted after "-", because with "_"
+    # they could be a property name with a missing language code
+    _language_code_prefix = re.compile(r"[a-zA-Z]{2,3}([-_][a-zA-Z]{2,3}|-[a-zA-Z]{4})?:")
 
     def is_entry_synonyms_line(self, line):
         matching_prefix = self._language_code_prefix.match(line)
