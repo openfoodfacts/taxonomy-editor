@@ -123,7 +123,10 @@ class PatchTaxonomy(WriteTaxonomy):
                 # this is a new node
                 # we try to add it nearby it's latest parent,
                 # if it's not possible, we add it at the end
-                parents_with_position = filter(lambda x: x["src_position"] is not None, parents)
+                parents_with_position = filter(
+                    lambda x: x["src_position"] is not None and not x.get("is_external", False),
+                    parents,
+                )
                 parents_positions = sorted(parents_with_position, key=lambda x: x["src_position"])
                 if parents_positions:
                     node_position = int(parents_positions[-1]["src_lines"][-1].split(",")[-1])
