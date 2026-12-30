@@ -5,7 +5,7 @@ but taking the original taxonomy content and only modifying nodes that where mod
 from collections import defaultdict
 
 from .unparser import WriteTaxonomy
-from .utils import get_project_name, src_lines
+from .utils import get_project_name, normalize_entry_id, src_lines
 
 
 class PatchTaxonomy(WriteTaxonomy):
@@ -60,8 +60,58 @@ class PatchTaxonomy(WriteTaxonomy):
         for result in results:
             return result.values()[0]
 
+    @staticmethod
+    def _parent_matches_line(parent, raw_line):
+        parent = dict(parent)
+        raw_parent = raw_line.strip()
+        if not raw_parent.startswith("<"):
+            return False
+        raw_id = raw_parent[1:].strip()
+        if ":" not in raw_id:
+            return False
+        parent_ref = normalize_entry_id(raw_id)
+        if parent_ref == parent.get("id"):
+            return True
+        lc, tag_id = parent_ref.split(":", 1)
+        return tag_id in (parent.get("tags_ids_" + lc) or [])
+
+    @staticmethod
+    def _extract_parent_lines(original_lines, node):
+        parent_lines = []
+        for start, end in src_lines(node.get("src_lines")):
+            for line_num in range(start - 1, min(end, len(original_lines))):
+                line = original_lines[line_num]
+                if line.strip().startswith("<"):
+                    parent_lines.append(line)
+        return parent_lines
+
+    def _get_parent_lines(self, node, parents, original_lines):
+        node = dict(node)
+        if node.get("src_position") is None:
+            return None
+        raw_lines = self._extract_parent_lines(original_lines, node)
+        if not raw_lines:
+            return None
+        remaining_raw_lines = list(raw_lines)
+        parent_lines = []
+        for parent in parents:
+            match_index = next(
+                (
+                    index
+                    for index, line in enumerate(remaining_raw_lines)
+                    if self._parent_matches_line(parent, line)
+                ),
+                None,
+            )
+            if match_index is None:
+                parent_lines.extend(self.get_parents_lines([parent]))
+            else:
+                parent_lines.append(remaining_raw_lines.pop(match_index))
+        return parent_lines
+
     def iter_lines(self, branch_name, taxonomy_name):
         original_text = self.get_original_text(branch_name, taxonomy_name)
+        original_lines = original_text.split("\n")
         # get lines to replace and put them in a dict with the line number
         nodes_by_lines = self.nodes_by_lines(branch_name, taxonomy_name)
         # get lines to skip in original text
@@ -78,12 +128,15 @@ class PatchTaxonomy(WriteTaxonomy):
         }
         previous_line = None
         node = None
-        for line_num, line in enumerate(original_text.split("\n")):
+        for line_num, line in enumerate(original_lines):
             if line_num in nodes_by_lines:
                 node_parents_list = nodes_by_lines.pop(line_num)
                 for node, parents in node_parents_list:
                     if not self.is_removed(node):
-                        node_lines = list(self.iter_node_lines(dict(node), parents))
+                        parent_lines = self._get_parent_lines(node, parents, original_lines)
+                        node_lines = list(
+                            self.iter_node_lines(dict(node), parents, parent_lines=parent_lines)
+                        )
                         if previous_line != "":
                             # we need a blank line between 2 nodes
                             yield ""
