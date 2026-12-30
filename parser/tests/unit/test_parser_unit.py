@@ -30,6 +30,29 @@ def test_fileiter(neo4j):
     assert counter == 38
 
 
+def test_file_iter_end_line_after_start(tmp_path):
+    taxonomy = tmp_path / "taxonomy.txt"
+    taxonomy.write_text("# header\n\nen: first\n\nen: second\n", encoding="utf8")
+    parser_ = parser.TaxonomyParser()
+    assert list(parser_._file_iter(str(taxonomy), start=2)) == [
+        (2, "en: first"),
+        (3, ""),
+        (4, "en: second"),
+        (5, ""),
+    ]
+
+
+def test_last_entry_src_lines_reach_end_of_file(tmp_path):
+    taxonomy = tmp_path / "taxonomy.txt"
+    taxonomy.write_text(
+        "# test taxonomy\n\nen: first\nfr: premier\n\nen: second\nfr: deuxieme\n",
+        encoding="utf8",
+    )
+    parsed = parser.TaxonomyParser().parse_file(str(taxonomy))
+    last = next(node for node in parsed.entry_nodes if node.id == "en:second")
+    assert last.src_lines == ["6,7"]
+
+
 @pytest.mark.parametrize(
     "text, normalized_text, lang",
     [

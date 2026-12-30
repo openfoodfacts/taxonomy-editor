@@ -96,13 +96,13 @@ class TaxonomyParser:
     def _file_iter(self, filename: str, start: int = 0) -> Iterator[tuple[int, str]]:
         """Generator to get the file line by line"""
         with open(filename, "r", encoding="utf8") as file:
-            line_count = 0
+            next_line = 0
             for line_number, line in enumerate(file):
+                next_line = line_number + 1
                 if line_number < start:
                     continue
                 yield line_number, line.rstrip("\n")
-                line_count += 1
-            yield line_count, ""  # to end the last entry if not ended
+            yield next_line, ""  # to end the last entry if not ended
 
     def _normalize_entry_id(self, raw_id: str) -> str:
         """
