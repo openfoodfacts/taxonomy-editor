@@ -113,7 +113,7 @@ class WriteTaxonomy:
             yield from self.iter_node_lines(node, parents)
             previous_block_id = node["id"]
 
-    def iter_node_lines(self, node, parents):
+    def iter_node_lines(self, node, parents, parent_lines=None):
         has_content = node["id"] not in ["__header__", "__footer__"]
         # comments
         yield from node.get("preceding_lines", [])
@@ -126,7 +126,10 @@ class WriteTaxonomy:
             else:
                 # parents
                 yield from node.get("parent_comments", [])
-                yield from self.get_parents_lines(parents)
+                if parent_lines is None:
+                    yield from self.get_parents_lines(parents)
+                else:
+                    yield from parent_lines
                 # main language synonyms first
                 main_language = node.pop("main_language")
                 tags_lc.remove(main_language)
