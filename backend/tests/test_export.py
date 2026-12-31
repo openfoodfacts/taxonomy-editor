@@ -192,6 +192,23 @@ async def test_add_bare_child(taxonomy_test):
 
 
 @pytest.mark.anyio
+async def test_save_child_twice(taxonomy_test):
+    parent_id = "en:yogurts"
+    child_id = "en:sweet-test-yogurts"
+
+    async with graph_db.TransactionCtx():
+        children = await taxonomy_test.get_children(parent_id)
+        children_ids = [record["child.id"] for record in children]
+        children_ids.append("en:Sweet Test Yogurts")
+
+        await taxonomy_test.update_node_children(parent_id, children_ids)
+        await taxonomy_test.update_node_children(parent_id, children_ids)
+
+        children = await taxonomy_test.get_children(parent_id)
+        assert [record["child.id"] for record in children].count(child_id) == 1
+
+
+@pytest.mark.anyio
 async def test_add_new_entry_as_child(taxonomy_test):
     async with graph_db.TransactionCtx():
         # add as children to "en:yogurts"
