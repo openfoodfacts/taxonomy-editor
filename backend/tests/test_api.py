@@ -59,6 +59,38 @@ def test_get_entry_with_normalized_and_non_normalized_url_id(client, entry_id):
     assert response.json()["id"] == "fr:yaourts-alleges"
 
 
+def test_get_child_after_repeated_save(client):
+    _upload_taxonomy(client)
+
+    parent_url = "/test_taxonomy/test_branch/entry/en:yogurts"
+    children_url = f"{parent_url}/children"
+    child_id = "en:sweet-test-yogurts"
+
+    response = client.get(children_url)
+    assert response.status_code == 200
+
+    children_ids = [
+        record[0] for record in response.json()
+    ]
+    children_ids.append("en:Sweet Test Yogurts")
+
+    for _ in range(2):
+        response = client.post(children_url, json=children_ids)
+        assert response.status_code == 200
+
+    response = client.get(children_url)
+    assert response.status_code == 200
+    assert [
+        record[0] for record in response.json()
+    ].count(child_id) == 1
+
+    response = client.get(
+        f"/test_taxonomy/test_branch/entry/{child_id}"
+    )
+    assert response.status_code == 200
+    assert response.json()["id"] == child_id
+
+
 def test_add_taxonomy_invalid_branch_name(client):
     with open("tests/data/test.txt", "rb") as f:
         response = client.post(
