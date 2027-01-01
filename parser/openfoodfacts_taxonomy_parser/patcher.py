@@ -61,7 +61,7 @@ class PatchTaxonomy(WriteTaxonomy):
             return result.values()[0]
 
     def iter_lines(self, branch_name, taxonomy_name):
-        original_text = self.get_original_text(branch_name, taxonomy_name)
+        original_lines = self.get_original_text(branch_name, taxonomy_name).split("\n")
         # get lines to replace and put them in a dict with the line number
         nodes_by_lines = self.nodes_by_lines(branch_name, taxonomy_name)
         # get lines to skip in original text
@@ -78,12 +78,17 @@ class PatchTaxonomy(WriteTaxonomy):
         }
         previous_line = None
         node = None
-        for line_num, line in enumerate(original_text.split("\n")):
+        for line_num, line in enumerate(original_lines):
             if line_num in nodes_by_lines:
                 node_parents_list = nodes_by_lines.pop(line_num)
                 for node, parents in node_parents_list:
                     if not self.is_removed(node):
-                        node_lines = list(self.iter_node_lines(dict(node), parents))
+                        source_lines = [
+                            source_line
+                            for start, end in src_lines(node["src_lines"])
+                            for source_line in original_lines[start - 1 : end]  # noqa: E203
+                        ]
+                        node_lines = list(self.iter_node_lines(dict(node), parents, source_lines))
                         if previous_line != "":
                             # we need a blank line between 2 nodes
                             yield ""
