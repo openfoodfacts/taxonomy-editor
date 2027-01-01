@@ -675,7 +675,9 @@ class TaxonomyGraph:
         created_child_ids = []
         # create new nodes
         for child in to_create:
-            main_language_code, child_name = children_by_id[child].split(":", 1)
+            main_language_code, child_name = (
+                part.strip() for part in children_by_id[child].split(":", 1)
+            )
             created_node_id = await self.create_entry_node(child_name, main_language_code)
             created_child_ids.append(created_node_id)
 

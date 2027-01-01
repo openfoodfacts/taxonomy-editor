@@ -192,20 +192,36 @@ async def test_add_bare_child(taxonomy_test):
 
 
 @pytest.mark.anyio
-async def test_save_child_twice(taxonomy_test):
+@pytest.mark.parametrize(
+    "raw_child_id",
+    [
+        "en:Sweet Test Yogurts",
+        " en:Sweet Test Yogurts",
+        "en: Sweet Test Yogurts ",
+    ],
+)
+async def test_save_child_twice(taxonomy_test, raw_child_id):
     parent_id = "en:yogurts"
     child_id = "en:sweet-test-yogurts"
 
     async with graph_db.TransactionCtx():
         children = await taxonomy_test.get_children(parent_id)
         children_ids = [record["child.id"] for record in children]
-        children_ids.append("en:Sweet Test Yogurts")
+        children_ids.append(raw_child_id)
 
         await taxonomy_test.update_node_children(parent_id, children_ids)
         await taxonomy_test.update_node_children(parent_id, children_ids)
 
         children = await taxonomy_test.get_children(parent_id)
         assert [record["child.id"] for record in children].count(child_id) == 1
+
+    background_tasks = FakeBackgroundTask()
+    file_path = taxonomy_test.dump_taxonomy(background_tasks)
+    try:
+        with open(file_path) as taxonomy_file:
+            assert "en: Sweet Test Yogurts\n" in taxonomy_file.readlines()
+    finally:
+        await background_tasks.run()
 
 
 @pytest.mark.anyio
