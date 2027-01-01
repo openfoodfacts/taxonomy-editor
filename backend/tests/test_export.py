@@ -198,6 +198,7 @@ async def test_add_bare_child(taxonomy_test):
         "en:Sweet Test Yogurts",
         " en:Sweet Test Yogurts",
         "en: Sweet Test Yogurts ",
+        "en :Sweet Test Yogurts",
     ],
 )
 async def test_save_child_twice(taxonomy_test, raw_child_id):
