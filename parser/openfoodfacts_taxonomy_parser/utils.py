@@ -71,6 +71,27 @@ def normalize_entry_id(raw_id: str) -> str:
     return f"{language_code}:{normalize_text(tag, language_code)}"
 
 
+# A language code, with an optional region (pt-br, zh_CN) or script (zh-hans).
+# 4 letters subtags are only accepted after "-", because with "_"
+# they could be a property name with a missing language code
+_LANGUAGE_CODE_PREFIX = re.compile(r"[a-zA-Z]{2,3}([-_][a-zA-Z]{2,3}|-[a-zA-Z]{4})?:")
+
+
+def normalize_language_code(language_code: str) -> str:
+    return language_code.strip().replace("-", "_")
+
+
+def format_language_code(language_code: str) -> str:
+    return re.sub(r"_(?=[a-zA-Z]{4}(?:_|$))", "-", language_code)
+
+
+def is_translation_line(line: str) -> bool:
+    matching_prefix = _LANGUAGE_CODE_PREFIX.match(line)
+    if not matching_prefix:
+        return False
+    return not _LANGUAGE_CODE_PREFIX.match(line[matching_prefix.end() :])  # noqa: E203
+
+
 def normalize_filename(filename: str) -> str:
     """add the .txt extension if it is missing in the filename"""
     return filename + (".txt" if (len(filename) < 4 or filename[-4:] != ".txt") else "")

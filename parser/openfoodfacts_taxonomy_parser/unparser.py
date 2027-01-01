@@ -1,11 +1,19 @@
 """This module takes a taxonomy from a Neo4j database and write it down as a text file"""
 
 import os
+import re
 import sys
 
 from neo4j import GraphDatabase
 
-from .utils import get_project_name, normalize_filename, normalize_text
+from .utils import (
+    format_language_code,
+    get_project_name,
+    is_translation_line,
+    normalize_filename,
+    normalize_language_code,
+    normalize_text,
+)
 
 
 class WriteTaxonomy:
@@ -64,21 +72,26 @@ class WriteTaxonomy:
         "zh-CN" and "zh_CN", so we need the original lines to know which one to write.
         """
         prefixes = {}
-        for line in source_lines:
-            if line.startswith(("#", "<")):
+        for raw_line in source_lines:
+            line = raw_line.strip()
+            if not line or line.startswith(("#", "<")):
                 continue
-            name, *others = (part.strip() for part in line.split(":", 2))
-            if others:
-                prefixes["tags_" + name.replace("-", "_")] = name
-            if len(others) > 1:
-                lc = others[0]
-                prefixes[f"prop_{name}_{lc.replace('-', '_')}"] = f"{name}:{lc}"
+            if is_translation_line(line):
+                prefix = line.split(":", 1)[0]
+                prefixes["tags_" + normalize_language_code(prefix)] = prefix
+                continue
+            parts = [part.strip() for part in line.split(":", 2)]
+            if len(parts) == 3:
+                name, lc, _ = parts
+                normalized_lc = normalize_language_code(lc)
+                if re.fullmatch(r"\w+", name) and re.fullmatch(r"\w+", normalized_lc):
+                    prefixes[f"prop_{name}_{normalized_lc}"] = f"{name}:{lc}"
         return prefixes
 
     def get_tags_line(self, node, lc, source_prefixes=None):
         """return a string that should look like the original line"""
         line = (", ").join(node["tags_" + lc])
-        prefix = (source_prefixes or {}).get("tags_" + lc, lc)
+        prefix = (source_prefixes or {}).get("tags_" + lc, format_language_code(lc))
         return prefix + ": " + line
 
     @staticmethod
@@ -110,9 +123,9 @@ class WriteTaxonomy:
     def get_parents_lines(self, parents):
         for parent in parents:
             parent = dict(parent)
-            lc = parent["main_language"]
+            lc = normalize_language_code(parent["main_language"])
             parent_id = parent["tags_" + lc][0]
-            yield "< " + lc + ": " + parent_id
+            yield "< " + format_language_code(lc) + ": " + parent_id
 
     def iter_lines(self, branch_name, taxonomy_name):
         project_label = get_project_name(taxonomy_name, branch_name)
@@ -154,7 +167,7 @@ class WriteTaxonomy:
                 yield from node.get("parent_comments", [])
                 yield from self.get_parents_lines(parents)
                 # main language synonyms first
-                main_language = node.pop("main_language")
+                main_language = normalize_language_code(node.pop("main_language"))
                 tags_lc.remove(main_language)
                 yield from node.get("tags_" + main_language + "_comments", [])
                 yield self.get_tags_line(node, main_language, source_prefixes)

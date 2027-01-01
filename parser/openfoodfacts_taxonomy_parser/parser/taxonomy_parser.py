@@ -7,7 +7,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Iterator, TypedDict
 
-from ..utils import normalize_entry_id, normalize_filename, normalize_text
+from ..utils import (
+    is_translation_line,
+    normalize_entry_id,
+    normalize_filename,
+    normalize_language_code,
+    normalize_text,
+)
 from .exception import DuplicateIDError
 from .logger import ParserConsoleLogger
 
@@ -223,19 +229,8 @@ class TaxonomyParser:
             # reset the comments list
             comments[:] = []
 
-    # A language code, with an optional region (pt-br, zh_CN) or script (zh-hans).
-    # 4 letters subtags are only accepted after "-", because with "_"
-    # they could be a property name with a missing language code
-    _language_code_prefix = re.compile(r"[a-zA-Z]{2,3}([-_][a-zA-Z]{2,3}|-[a-zA-Z]{4})?:")
-
     def is_entry_synonyms_line(self, line):
-        matching_prefix = self._language_code_prefix.match(line)
-        if matching_prefix:
-            # verify it's not a property, that is a name followed by a colon and a language
-            return not (
-                self._language_code_prefix.match(line[matching_prefix.end() :])  # noqa: E203
-            )
-        return False
+        return is_translation_line(line)
 
     def finalize_data(self, data, comments, saved_nodes, line_number: int):
         data = self._remove_separating_line(data)
@@ -310,11 +305,11 @@ class TaxonomyParser:
             # the first item on the first line gives the id
             data.id = self._normalize_entry_id(line.split(",", 1)[0])
             # first 2-3 characters before ":" are the language code
-            data.main_language = data.id.split(":", 1)[0]
+            data.main_language = normalize_language_code(data.id.split(":", 1)[0])
         # add tags and tagsid
         lang, line = line.split(":", 1)
         # to transform '-' from language code to '_'
-        lang = lang.strip().replace("-", "_")
+        lang = normalize_language_code(lang)
         tags_list = []
         tagsids_list = []
         for word in line.split(","):
@@ -450,8 +445,8 @@ class TaxonomyParser:
         # we need to group them by language code of the parent id
         lc_child_links_map = collections.defaultdict(list)
         for child_link in unnormalised_child_links:
-            lc, _ = child_link["parent_id"].split(":")
-            lc_child_links_map[lc].append(child_link)
+            lc, _ = child_link["parent_id"].split(":", 1)
+            lc_child_links_map[normalize_language_code(lc)].append(child_link)
 
         # we need to check if the parent id exists in the tags_ids_lc
         missing_child_links = []
@@ -465,7 +460,7 @@ class TaxonomyParser:
 
             # we check if the parent_id exists in the tags_ids
             for child_link in lc_child_links:
-                _, parent_id = child_link["parent_id"].split(":")
+                _, parent_id = child_link["parent_id"].split(":", 1)
                 if parent_id not in tags_ids:
                     missing_child_links.append(child_link)
                 else:
@@ -502,11 +497,11 @@ class TaxonomyParser:
         valid_child_links.extend(normalised_child_links)
 
         for child_link in missing_child_links:
-            lc, parent_id = child_link["parent_id"].split(":")
+            lc, parent_id = child_link["parent_id"].split(":", 1)
             node = node_by_ids[child_link["id"]]
             self.parser_logger.error(
                 f"Missing child link at line {child_link['line_position']} for {node.id}: "
-                f"parent_id {parent_id} not found in tags_ids_{lc}"
+                f"parent_id {parent_id} not found in tags_ids_{normalize_language_code(lc)}"
             )
             if self.keep_unknown_parents:
                 # add as a comment
@@ -555,7 +550,7 @@ class TaxonomyParser:
                         )
                         # we have to re-normalize the tags_ids and can't just do a union,
                         # because two tags can have the same normalized value
-                        language_code = key.split("_")[1]
+                        language_code = key.removeprefix("tags_")
                         first_node.tags[f"tags_ids_{language_code}"] = [
                             normalize_text(tag, language_code) for tag in first_node.tags[key]
                         ]

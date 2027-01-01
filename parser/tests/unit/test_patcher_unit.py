@@ -20,9 +20,15 @@ class InMemoryPatchTaxonomy(patcher.PatchTaxonomy):
         return self.path.read_text(encoding="utf-8")
 
     def get_all_nodes(self, project_label):
+        nodes_by_id = {node.id: node for node in self.taxonomy.entry_nodes}
         for node in self.taxonomy.entry_nodes:
             assert node.get_node_type() == NodeType.ENTRY
-            yield Neo4jNode(node.to_dict()), []
+            parents = [
+                Neo4jNode(nodes_by_id[link["parent_id"]].to_dict())
+                for link in self.taxonomy.child_links
+                if link["id"] == node.id
+            ]
+            yield Neo4jNode(node.to_dict()), parents
 
 
 @pytest.mark.parametrize(
@@ -67,3 +73,26 @@ def test_unknown_property_with_missing_language_is_not_a_translation():
     assert parser.is_entry_synonyms_line("zh-hans: 空")
     assert not parser.is_entry_synonyms_line("ec_desc: missing language")
     assert not parser.is_entry_synonyms_line("ec_desc:en: a property")
+
+
+def test_script_primary_entry_and_child_are_exported_unchanged(tmp_path):
+    path = tmp_path / "test.txt"
+    content = "# header\n\nzh-hans: 示例\n\n< zh-hans: 示例\nen: Child\nfr: Enfant\n\n"
+    path.write_text(content, encoding="utf-8")
+    taxonomy = TaxonomyParser().parse_file(str(path))
+
+    lines = list(InMemoryPatchTaxonomy(path, taxonomy).iter_lines("branch", "test"))
+
+    assert lines == content.split("\n")
+
+
+def test_translation_with_colon_does_not_override_property_prefix(tmp_path):
+    path = tmp_path / "test.txt"
+    content = "# header\n\nen: Empty\nfr_name:xx: metadata\nfr: name_xx: libellé\n\nen: Other\n\n"
+    path.write_text(content, encoding="utf-8")
+    taxonomy = TaxonomyParser().parse_file(str(path))
+
+    lines = list(InMemoryPatchTaxonomy(path, taxonomy).iter_lines("branch", "test"))
+
+    assert "fr_name:xx: metadata" in lines
+    assert "fr:name_xx: metadata" not in lines

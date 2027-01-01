@@ -60,3 +60,34 @@ def test_nodes():
     taxonomy = taxonomy_parser.parse_file(TEST_TAXONOMY_TXT)
     nodes = taxonomy.entry_nodes
     assert len(nodes) == 8
+
+
+def test_script_primary_language_and_parent_links(tmp_path):
+    path = tmp_path / "test.txt"
+    path.write_text(
+        "# header\n\nzh-hans: 示例, 例子\n\nen: Child\n< zh-hans: 例子\nen: Kid\n\n",
+        encoding="utf-8",
+    )
+
+    taxonomy = parser.TaxonomyParser().parse_file(str(path))
+
+    parent = next(node for node in taxonomy.entry_nodes if node.id == "zh-hans:示例")
+    assert parent.main_language == "zh_hans"
+    assert parent.tags["tags_zh_hans"] == ["示例", "例子"]
+    assert parent.tags["tags_ids_zh_hans"] == ["示例", "例子"]
+    child_link = next(link for link in taxonomy.child_links if link["id"] == "en:child")
+    assert child_link["parent_id"] == "zh-hans:示例"
+
+
+def test_duplicate_entries_merge_script_translation_tags(tmp_path):
+    path = tmp_path / "test.txt"
+    path.write_text(
+        "# header\n\nzh-hans: 示例\n\nzh-hans: 示例\nzh-hans: 样例\n\nzh-hans: 例子\n\n",
+        encoding="utf-8",
+    )
+
+    taxonomy = parser.TaxonomyParser().parse_file(str(path))
+
+    node = next(node for node in taxonomy.entry_nodes if node.id == "zh-hans:示例")
+    assert node.tags["tags_ids_zh_hans"] == ["示例", "样例"]
+    assert "tags_ids_zh" not in node.tags

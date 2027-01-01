@@ -46,3 +46,27 @@ def test_list_property_and_lc_with_comment():
     }
     result = unparser.WriteTaxonomy(None).list_property_and_lc(node)
     assert result == ["test_en", "test_ar", "test_comments_en"]
+
+
+def test_script_primary_language_falls_back_to_hyphen_prefix():
+    writer = unparser.WriteTaxonomy(None)
+    node = {
+        "id": "zh-hans:示例",
+        "main_language": "zh_hans",
+        "preceding_lines": [],
+        "tags_zh_hans": ["示例"],
+        "tags_ids_zh_hans": ["示例"],
+    }
+
+    assert list(writer.iter_node_lines(node, [])) == ["zh-hans: 示例"]
+
+
+def test_script_parent_language_falls_back_to_hyphen_prefix():
+    writer = unparser.WriteTaxonomy(None)
+    parent = {
+        "id": "zh-hans:示例",
+        "main_language": "zh_hans",
+        "tags_zh_hans": ["示例"],
+    }
+
+    assert list(writer.get_parents_lines([parent])) == ["< zh-hans: 示例"]
