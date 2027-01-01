@@ -69,9 +69,7 @@ def test_get_child_after_repeated_save(client):
     response = client.get(children_url)
     assert response.status_code == 200
 
-    children_ids = [
-        record[0] for record in response.json()
-    ]
+    children_ids = [record[0] for record in response.json()]
     children_ids.append("en:Sweet Test Yogurts")
 
     for _ in range(2):
@@ -80,13 +78,9 @@ def test_get_child_after_repeated_save(client):
 
     response = client.get(children_url)
     assert response.status_code == 200
-    assert [
-        record[0] for record in response.json()
-    ].count(child_id) == 1
+    assert [record[0] for record in response.json()].count(child_id) == 1
 
-    response = client.get(
-        f"/test_taxonomy/test_branch/entry/{child_id}"
-    )
+    response = client.get(f"/test_taxonomy/test_branch/entry/{child_id}")
     assert response.status_code == 200
     assert response.json()["id"] == child_id
 

@@ -635,8 +635,7 @@ class TaxonomyGraph:
         # Parse node ids from Neo4j Record object
         current_children = [record["child.id"] for record in list(await self.get_children(entry))]
         children_by_id = {
-            parser_utils.normalize_entry_id(child_id): child_id
-            for child_id in new_children_ids
+            parser_utils.normalize_entry_id(child_id): child_id for child_id in new_children_ids
         }
 
         deleted_children = list(set(current_children) - children_by_id.keys())
