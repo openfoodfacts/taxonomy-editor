@@ -39,7 +39,7 @@ SPLIT_WITH_SLASH = {
 def taxonomy_path_in_repository(taxonomy_name):
     """Helper function to get the path of a taxonomy in the repository"""
     path = taxonomy_name
-    # hacky for now until we restructure better
     if path in SPLIT_WITH_SLASH:
-        path = path.replace("_", "/")
+        # Only the first underscore separates the directory from the filename.
+        path = path.replace("_", "/", 1)
     return f"taxonomies/{path}.txt"
