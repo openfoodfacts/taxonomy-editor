@@ -634,8 +634,13 @@ class TaxonomyGraph:
         modified = datetime.datetime.now().timestamp()
         # Parse node ids from Neo4j Record object
         current_children = [record["child.id"] for record in list(await self.get_children(entry))]
-        deleted_children = list(set(current_children) - set(new_children_ids))
-        added_children = set(new_children_ids) - set(current_children)
+        children_by_id = {}
+        for child_id in new_children_ids:
+            language_code, separator, name = child_id.partition(":")
+            stripped_id = f"{language_code.strip()}{separator}{name.strip()}"
+            children_by_id[parser_utils.normalize_entry_id(stripped_id)] = stripped_id
+        deleted_children = list(set(current_children) - children_by_id.keys())
+        added_children = children_by_id.keys() - set(current_children)
 
         # Delete relationships
         query = f"""
@@ -670,7 +675,7 @@ class TaxonomyGraph:
         created_child_ids = []
         # create new nodes
         for child in to_create:
-            main_language_code, child_name = child.split(":", 1)
+            main_language_code, child_name = children_by_id[child].split(":", 1)
             created_node_id = await self.create_entry_node(child_name, main_language_code)
             created_child_ids.append(created_node_id)
 
